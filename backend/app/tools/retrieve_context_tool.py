@@ -18,13 +18,13 @@ class RetrieveContextTool(BaseTool):
     question.
     """
 
-    def __init__(self):
+    def __init__(self, *, vector_store=None, llm_provider=None):
         super().__init__(
             name="retrieve_context",
             description="Retrieve relevant chunks from a previously processed document"
         )
-        self.vector_store = VectorStoreFactory.create_vector_store(settings)
-        self.llm_provider = LLMProviderFactory.create_provider(
+        self.vector_store = vector_store if vector_store is not None else VectorStoreFactory.create_vector_store(settings)
+        self.llm_provider = llm_provider if llm_provider is not None else LLMProviderFactory.create_provider(
             settings.DEFAULT_LLM_PROVIDER, settings
         )
 
@@ -45,7 +45,7 @@ class RetrieveContextTool(BaseTool):
         }
 
     async def _search(self, query: str, k: int, document_id: str):
-        metadata_filter = {"document_id": document_id} if document_id else None
+        metadata_filter = {"document_id": document_id} if document_id else {"is_global": True}
         if hasattr(self.vector_store, "asimilarity_search_with_score"):
             return await self.vector_store.asimilarity_search_with_score(
                 query=query, k=k, filter=metadata_filter
@@ -69,6 +69,10 @@ class RetrieveContextTool(BaseTool):
             if not queries:
                 return ToolResult(success=True, result={"chunks": [], "summary": "No non-empty query provided."})
             k: int = kwargs.get("k", 10)
+            if len(queries) > 8 or any(len(query) > 8_000 for query in queries):
+                return ToolResult(success=False, error="Retrieval accepts up to 8 queries of 8000 characters each")
+            if type(k) is not int or not 1 <= k <= 50:
+                return ToolResult(success=False, error="Retrieval k must be an integer from 1 to 50")
             document_id: str = kwargs.get("document_id", "")
 
             docs_with_scores = []
@@ -84,7 +88,14 @@ class RetrieveContextTool(BaseTool):
                 if isinstance(result, Exception):
                     print(f"Search failed for query '{queries[i]}': {result}")
                     continue
-                docs_with_scores.extend(result)
+                docs_with_scores.extend(
+                    (doc, score) for doc, score in result
+                    if (
+                        doc.metadata.get("document_id") == document_id
+                        if document_id
+                        else doc.metadata.get("is_global") is True
+                    )
+                )
 
             chunks = [
                 {"content": doc.page_content, "similarity_score": float(score)}

@@ -1,18 +1,11 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseServer } from '@/lib/supabase/server';
-
-const DEFAULT_NEXT = '/chat';
-
-function safeNext(next: string | null): string {
-  if (!next) return DEFAULT_NEXT;
-  // Only allow same-origin relative paths to prevent open redirects.
-  return next.startsWith('/') && !next.startsWith('//') ? next : DEFAULT_NEXT;
-}
+import { safeAuthRedirect } from '@/lib/auth/redirect';
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
-  const next = safeNext(searchParams.get('next'));
+  const next = safeAuthRedirect(searchParams.get('next'));
 
   if (code) {
     const supabase = await createSupabaseServer();

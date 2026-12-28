@@ -223,13 +223,13 @@ class PineconeVectorStoreService(BaseVectorStore):
         except Exception:
             return False
 
-    def delete_by_document_id(self, document_id: str, namespace: Optional[str] = None) -> bool:
+    def delete_by_document_id(self, document_id: str, *, user_id: str, is_global: bool) -> bool:
         """Delete all chunks by document_id metadata filter."""
         try:
-            kwargs = {"filter": {"document_id": {"$eq": document_id}}}
-            if namespace:
-                kwargs["namespace"] = namespace
-            self.index.delete(**kwargs)
+            filters = {"document_id": {"$eq": document_id}, "is_global": {"$eq": is_global}}
+            if not is_global:
+                filters["user_id"] = {"$eq": user_id}
+            self.index.delete(filter=filters)
             return True
         except Exception:
             return False

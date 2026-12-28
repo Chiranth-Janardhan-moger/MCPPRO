@@ -7,16 +7,15 @@ import { ArrowUp, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SuggestedActions } from "./suggested-actions";
 import { ModelSelector } from "./model-selector";
-import { Message } from "ai";
 
 interface MultimodalInputProps {
-  chatId: string;
-  messages: Message[];
-  append: (message: Message) => Promise<string | null | undefined>;
+  showSuggestions: boolean;
+  sendPrompt: (prompt: string) => void;
   value: string;
   onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
   handleSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
   isLoading: boolean;
+  blocked: boolean;
   models: { value: string; label: string }[];
   modelState: {
     selectedModel: string;
@@ -25,13 +24,13 @@ interface MultimodalInputProps {
 }
 
 export function MultimodalInput({
-  chatId,
-  messages,
-  append,
+  showSuggestions,
+  sendPrompt,
   value,
   onChange,
   handleSubmit,
   isLoading,
+  blocked,
   models,
   modelState,
 }: MultimodalInputProps) {
@@ -44,12 +43,8 @@ export function MultimodalInput({
       className="relative flex flex-col gap-4"
     >
       <div className="relative">
-        {messages.length === 0 && (
-          <SuggestedActions
-            append={append}
-            chatId={chatId}
-            handleSubmit={handleSubmit}
-          />
+        {showSuggestions && (
+          <SuggestedActions sendPrompt={sendPrompt} disabled={isLoading || blocked} />
         )}
         <Textarea
           value={value}
@@ -62,9 +57,11 @@ export function MultimodalInput({
             "pt-3 px-4 pb-12"
           )}
           rows={2}
-          disabled={isLoading}
+          maxLength={32_000}
+          aria-label="Message"
+          disabled={isLoading || blocked}
           onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               formRef.current?.requestSubmit();
             }
@@ -83,6 +80,8 @@ export function MultimodalInput({
           {isLoading ? (
             <Button
               type="button"
+              disabled
+              aria-label="Sending"
               className="rounded-full p-2 h-8 w-8 border dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 text-zinc-500 cursor-not-allowed"
             >
               <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
@@ -90,7 +89,8 @@ export function MultimodalInput({
           ) : (
             <Button
               type="submit"
-              disabled={!value.trim()}
+              aria-label="Send message"
+              disabled={blocked || !value.trim()}
               className={cn(
                 "rounded-full p-2 h-8 w-8 border transition-all",
                 value.trim()

@@ -45,40 +45,40 @@ const features = [
 ]
 
 const container = {
-  hidden: { opacity: 0 },
+  hidden: { opacity: 1 },
   show: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.1
+      staggerChildren: 0.06
     }
   }
 }
 
 const item = {
-  hidden: { opacity: 0, y: 20 },
+  hidden: { opacity: 1, y: 12 },
   show: { opacity: 1, y: 0 }
 }
 
 export function Features() {
   return (
-    <section className="py-20 sm:py-24 lg:py-28 bg-muted/20 border-y border-border/40">
+    <section id="features" className="scroll-mt-20 py-20 sm:py-24 lg:py-28 bg-muted/20 border-y border-border/40">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center">
           <SectionBadge title="Platform Features" />
-          <motion.h2 
-            initial={{ opacity: 0, y: 20 }}
+          <motion.h2
+            initial={{ opacity: 1, y: 10 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
+            viewport={{ once: true, amount: "some" }}
+            transition={{ duration: 0.4 }}
             className="mt-6 text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl lg:text-5xl"
           >
             Built for High-Performance AI Workflows
           </motion.h2>
-          <motion.p 
-            initial={{ opacity: 0, y: 20 }}
+          <motion.p
+            initial={{ opacity: 1, y: 10 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.1 }}
+            viewport={{ once: true, amount: "some" }}
+            transition={{ duration: 0.4, delay: 0.05 }}
             className="mx-auto mt-3 max-w-xl text-sm text-muted-foreground sm:text-base"
           >
             Intelligent multi-agent systems connected to live data and tools.

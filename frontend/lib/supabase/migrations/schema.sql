@@ -72,3 +72,44 @@ CREATE TABLE IF NOT EXISTS mcppro_requests (
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_timestamp ON mcppro_requests(timestamp);
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_success ON mcppro_requests(success);
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_vector_store ON mcppro_requests(vector_store);
+
+-- Enable Row Level Security (RLS)
+ALTER TABLE agent_config ENABLE ROW LEVEL SECURITY;
+ALTER TABLE conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mcppro_requests ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "own_agent_config_policy" ON agent_config;
+CREATE POLICY "own_agent_config_policy" ON agent_config
+  FOR ALL TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "own_conversations_policy" ON conversations;
+CREATE POLICY "own_conversations_policy" ON conversations
+  FOR ALL TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "own_messages_policy" ON messages;
+CREATE POLICY "own_messages_policy" ON messages
+  FOR ALL TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM conversations c
+      WHERE c.id = messages.conversation_id
+        AND c.user_id = auth.uid()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM conversations c
+      WHERE c.id = messages.conversation_id
+        AND c.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "authenticated_read_requests" ON mcppro_requests;
+CREATE POLICY "authenticated_read_requests" ON mcppro_requests
+  FOR SELECT TO authenticated
+  USING (auth.uid()::text = user_id::text);

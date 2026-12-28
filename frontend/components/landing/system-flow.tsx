@@ -39,24 +39,24 @@ const flowSteps = [
 
 export function SystemFlow() {
   return (
-    <section className="py-20 sm:py-24 lg:py-28">
+    <section id="architecture" className="scroll-mt-20 py-20 sm:py-24 lg:py-28">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center">
           <SectionBadge title="Architecture & Flow" />
-          <motion.h2 
-            initial={{ opacity: 0, y: 20 }}
+          <motion.h2
+            initial={{ opacity: 1, y: 10 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
+            viewport={{ once: true, amount: "some" }}
+            transition={{ duration: 0.4 }}
             className="mt-6 text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl lg:text-5xl"
           >
             How MCPPRO Orchestrates Agents
           </motion.h2>
-          <motion.p 
-            initial={{ opacity: 0, y: 20 }}
+          <motion.p
+            initial={{ opacity: 1, y: 10 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.1 }}
+            viewport={{ once: true, amount: "some" }}
+            transition={{ duration: 0.4, delay: 0.05 }}
             className="mx-auto mt-3 max-w-xl text-sm text-muted-foreground sm:text-base"
           >
             A cohesive architecture connecting frontier models with private knowledge and tools.
@@ -67,10 +67,10 @@ export function SystemFlow() {
           {flowSteps.map((step, index) => (
             <motion.div
               key={step.title}
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 1, y: 12 }}
               whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: index * 0.1 }}
+              viewport={{ once: true, amount: "some" }}
+              transition={{ duration: 0.4, delay: index * 0.05 }}
               className="relative flex flex-col justify-between rounded-2xl border bg-card/90 p-6 shadow-sm hover:shadow-md transition-all backdrop-blur-sm"
             >
               <div>
@@ -91,17 +91,17 @@ export function SystemFlow() {
 
         {/* Bottom CTA Banner */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 1, y: 12 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.5, delay: 0.4 }}
+          viewport={{ once: true, amount: "some" }}
+          transition={{ duration: 0.4 }}
           className="mt-16 rounded-3xl border bg-gradient-to-r from-blue-600/10 via-sky-500/10 to-cyan-500/10 p-8 sm:p-12 text-center backdrop-blur-xl"
         >
           <h3 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
             Ready to experience next-generation agentic AI?
           </h3>
           <p className="mx-auto mt-3 max-w-xl text-sm text-muted-foreground sm:text-base">
-            Start chatting with Claude 3.7, GPT-4o, or Gemini 2.0 and connect your documents in seconds.
+            Start chatting with Claude 3.7, GPT-4o, or Gemini 3.6 Flash and connect your documents in seconds.
           </p>
           <div className="mt-6 flex justify-center">
             <Link href="/chat">

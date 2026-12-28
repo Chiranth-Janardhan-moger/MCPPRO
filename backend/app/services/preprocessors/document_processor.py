@@ -1,5 +1,7 @@
 from app.services.vector_stores.base_vector_store import BaseVectorStore
 from app.services.preprocessors.file_processor import FileProcessor
+import asyncio
+from copy import copy
 import uuid
 from typing import Dict, Optional
 
@@ -47,7 +49,8 @@ class DocumentProcessor:
                         metadatas=batch_metadatas
                     )
                 else:
-                    batch_ids = self.vector_store.add_documents(
+                    batch_ids = await asyncio.to_thread(
+                        self.vector_store.add_documents,
                         texts=batch_texts, 
                         metadatas=batch_metadatas
                     )
@@ -68,7 +71,8 @@ class DocumentProcessor:
         document_id: Optional[str] = None,
         namespace: Optional[str] = None,
         user_id: Optional[str] = None,
-        is_global: bool = False
+        is_global: bool = False,
+        use_llm_pdf_loader: Optional[bool] = None,
     ) -> Dict:
         """Process document from URL and store in vector DB"""
         
@@ -77,15 +81,7 @@ class DocumentProcessor:
         
         temp_file_path = None
         try:
-            validation_result = self.file_processor.validate_file_url(document_url)
-            if not validation_result["valid"]:
-                return {
-                    "success": False,
-                    "error": validation_result["error"],
-                    "document_id": document_id
-                }
-            
-            download_result = self.file_processor.download_and_validate_file(document_url)
+            download_result = await self.file_processor.download_and_validate_file(document_url)
             if not download_result["success"]:
                 return {
                     "success": False,
@@ -102,6 +98,7 @@ class DocumentProcessor:
                 namespace=namespace,
                 user_id=user_id,
                 is_global=is_global,
+                use_llm_pdf_loader=use_llm_pdf_loader,
             )
             return result
             
@@ -154,9 +151,14 @@ class DocumentProcessor:
         namespace: Optional[str] = None,
         user_id: Optional[str] = None,
         is_global: bool = False,
+        use_llm_pdf_loader: Optional[bool] = None,
     ) -> Dict:
         """Shared pipeline: load -> chunk -> embed -> store."""
-        load_result = self.file_processor.load_document(file_path, detected_type)
+        parser = self.file_processor
+        if use_llm_pdf_loader is not None:
+            parser = copy(parser)
+            parser.use_llm_pdf_loader = use_llm_pdf_loader
+        load_result = await asyncio.to_thread(parser.load_document, file_path, detected_type)
         if not load_result["success"]:
             return {
                 "success": False,
@@ -166,7 +168,7 @@ class DocumentProcessor:
         
         documents = load_result["documents"]
         
-        chunk_result = self.file_processor.process_to_chunks(documents, detected_type)
+        chunk_result = await asyncio.to_thread(parser.process_to_chunks, documents, detected_type)
         if not chunk_result["success"]:
             return {
                 "success": False,

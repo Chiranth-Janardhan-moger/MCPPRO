@@ -14,7 +14,8 @@ async function renameConversationWithFirstMessage(supabase: any, conversationId:
     .eq('conversation_id', conversationId)
     .eq('role', 'user')
     .order('created_at', { ascending: true })
-    .single();
+    .limit(1)
+    .maybeSingle();
 
   if (firstUserMessage?.content) {
     const title = firstUserMessage.content.length > 50 

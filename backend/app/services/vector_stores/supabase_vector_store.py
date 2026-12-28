@@ -147,6 +147,17 @@ class SupabaseVectorStoreService(BaseVectorStore):
             print(f"âŒ Error deleting documents from Supabase: {e}")
             return False
     
+    def delete_by_document_id(self, document_id: str, *, user_id: str, is_global: bool) -> bool:
+        try:
+            query = self.supabase_client.table(self.table_name).delete().eq("metadata->>document_id", document_id)
+            query = query.eq("metadata->>is_global", str(is_global).lower())
+            if not is_global:
+                query = query.eq("metadata->>user_id", user_id)
+            query.execute()
+            return True
+        except Exception:
+            return False
+
     def get_document_count(self, namespace: Optional[str] = None) -> int:
         """Get document count from Supabase"""
         try:

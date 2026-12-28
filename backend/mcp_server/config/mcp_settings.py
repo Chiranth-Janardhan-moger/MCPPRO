@@ -1,4 +1,9 @@
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 MCP_SERVER_PORT = int(os.getenv("MCP_SERVER_PORT", "8001"))
 

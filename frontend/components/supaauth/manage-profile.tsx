@@ -1,9 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
-import { CircleUser } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import useUser from "@/hooks/use-user";
 import { MdOutlineMarkEmailRead } from "react-icons/md";
 import { FaGithub, FaDiscord } from "react-icons/fa";
@@ -25,67 +22,37 @@ export const authProvider = {
   },
 };
 export default function ManageProfile() {
-  const [activeTab, setActiveTab] = useState("profile");
   const { data } = useUser();
-  const AuthProviderIcon = data?.app_metadata.provider
-    ? authProvider[data?.app_metadata.provider as IconKey].Icon
-    : MdOutlineMarkEmailRead;
+  const provider = data?.app_metadata.provider;
+  const AuthProviderIcon = authProvider[provider as IconKey]?.Icon ?? MdOutlineMarkEmailRead;
   return (
     <Dialog>
       <DialogTrigger asChild>
         <button id="manage-profile"></button>
       </DialogTrigger>
-      <DialogContent className=" w-full md:w-[55rem] flex flex-col sm:flex-row  ">
-        <div className=" w-60 h-[100%] rounded-s-lg p-5 space-y-7 ">
-          <div>
-            <h1 className="text-2xl font-bold">Account</h1>
-            <p className="text-sm dark:text-gray-300 ">
-              Manage your account info.
-            </p>
-          </div>
+      <DialogContent className="max-h-dvh w-11/12 overflow-y-auto rounded-lg">
+        <header className="min-w-0 space-y-2 pr-6">
+          <DialogTitle>Account</DialogTitle>
+          <DialogDescription>Manage your account info.</DialogDescription>
+        </header>
 
-          <div
-            className={cn(
-              "p-2 flex items-center gap-2  rounded-lg text-sm cursor-pointer transition-all  ",
-              {
-                " text-green-700 dark:text-green-500 ring-[0.5px] ring-zinc-400":
-                  activeTab == "profile",
-              },
-            )}
-            onClick={() => setActiveTab("profile")}
-          >
-            <CircleUser />
-            <span>Profile</span>
-          </div>
-        </div>
-
-        <div className="flex-1 h-full  border-l rounded-lg px-5 sm:px-10 py-5 divide-y-[0.5px] space-y-5">
-          <h1 className="font-bold text-xl w-36">Profile details</h1>
-          <div className="flex items-center py-5  sm:gap-24">
-            <h1 className="text-sm font-medium w-36 ">Profile</h1>
-            <div className="flex-1 sm:px-3">
-              <Avatar />
-            </div>
-          </div>
-          <div className="flex items-center sm:gap-24 py-5 justify-between ">
-            <h1 className="text-sm font-medium w-36">Email</h1>
-            <div className="flex-1 flex justify-between items-center sm:pl-3  ">
-              <p className="text-sm">{data?.email}</p>
-            </div>
-          </div>
-          <div className="flex items-start py-5 gap-2 sm:gap-24 ">
-            <h1 className="text-sm font-medium w-36  ">Connected accounts</h1>
-            <div className="flex-1 space-y-5 ">
-              <div className="flex items-center gap-2 px-3">
-                <AuthProviderIcon />
-                <p className="capitalize">{data?.app_metadata.provider}</p>
-                <p className="text-sm text-gray-400">
-                  {data?.user_metadata.user_name}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+        <section className="min-w-0 space-y-3">
+          <h2 className="text-base font-semibold">Profile details</h2>
+          <dl className="grid grid-cols-1 items-center gap-x-4 gap-y-2 border-t pt-4 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-y-4">
+            <dt className="font-medium">Profile</dt>
+            <dd className="mb-2 sm:mb-0"><Avatar /></dd>
+            <dt className="font-medium">Email</dt>
+            <dd className="mb-2 min-w-0 break-all text-muted-foreground sm:mb-0">{data?.email || 'Not available'}</dd>
+            <dt className="font-medium">Connected accounts</dt>
+            <dd className="flex min-w-0 flex-wrap items-center gap-2 break-all">
+              <AuthProviderIcon aria-hidden="true" className="shrink-0" />
+              <span className="capitalize">{provider ?? 'Email'}</span>
+              {data?.user_metadata.user_name && (
+                <span className="min-w-0 text-muted-foreground">{data.user_metadata.user_name}</span>
+              )}
+            </dd>
+          </dl>
+        </section>
       </DialogContent>
     </Dialog>
   );

@@ -1,45 +1,43 @@
-﻿import { mcpClientManager } from '@/app/chat/lib/ai/mcp-servers/mcp-client-manager';
-import { getUser } from '@/app/chat/hooks/get-user';
+import { mcpClientManager } from '@/app/chat/lib/ai/mcp-servers/mcp-client-manager';
+import { requireAdmin } from '@/lib/auth/admin';
+import { inputErrorResponse, readJsonBody } from '@/lib/api/input';
+import { mcpServerTestSchema } from '@/lib/api/schemas';
 
 export const revalidate = 0;
 
-export async function POST(req: Request) {
+export async function POST(request: Request) {
   try {
-    const user = await getUser();
-    if (!user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
+    await requireAdmin();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
+    return Response.json(
+      { error: status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : 'Internal server error' },
+      { status },
+    );
+  }
 
-    const { serverName } = await req.json();
-    if (!serverName) {
-      return Response.json({ error: 'serverName is required' }, { status: 400 });
-    }
+  let input;
+  try {
+    input = mcpServerTestSchema.parse(await readJsonBody(request, 4 * 1024));
+  } catch (error) {
+    return inputErrorResponse(error);
+  }
 
-    const startTime = Date.now();
-    const config = mcpClientManager.getServerConfig(serverName);
-    if (!config) {
-      return Response.json({ error: `Server '${serverName}' not found in configuration` }, { status: 404 });
-    }
+  const config = mcpClientManager.getServerConfig(input.serverName);
+  if (!config) return Response.json({ error: 'Unknown MCP server' }, { status: 404 });
 
-    const tools = await mcpClientManager.getTools(serverName);
-    const latencyMs = Date.now() - startTime;
-    const toolNames = Object.keys(tools || {});
-
+  const started = performance.now();
+  try {
+    const tools = await mcpClientManager.getTools(input.serverName);
     return Response.json({
       success: true,
-      serverName,
-      latencyMs,
-      toolCount: toolNames.length,
-      tools: toolNames,
-      message: `Successfully connected to '${serverName}' (${toolNames.length} tools available, ${latencyMs}ms)`,
+      serverName: input.serverName,
+      latencyMs: Math.round(performance.now() - started),
+      toolCount: Object.keys(tools).length,
+      tools: Object.keys(tools),
     });
-  } catch (error: any) {
-    return Response.json({
-      success: false,
-      error: error?.message || 'Failed to connect to MCP server',
-    }, { status: 500 });
+  } catch {
+    return Response.json({ success: false, error: 'MCP server is unavailable' }, { status: 502 });
   }
 }

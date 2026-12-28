@@ -1,89 +1,71 @@
 /**
- * Live authenticated user-journey test.
- * Creates a confirmed user via the Supabase service key, signs in through the
- * real UI, sends a chat message, and asserts a streamed AI response arrives.
- *
- * Run: node tests/e2e/live-user-journey.mjs
+ * Run with a disposable local Supabase instance and the app configured to use
+ * that instance. This creates and removes one test user.
  */
-import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { expect } from '@playwright/test';
+import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright';
 
-// --- minimal .env.local parser ---
-const env = {};
-for (const line of readFileSync(new URL('../../.env.local', import.meta.url), 'utf8').split('\n')) {
-  const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*)\s*$/);
-  if (m) env[m[1]] = m[2];
+function localUrl(value, name) {
+  if (!value) throw new Error(`${name} is required`);
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol)
+    || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+    || url.username || url.password) {
+    throw new Error(`${name} must point to a loopback HTTP service`);
+  }
+  return url;
 }
 
-const { createClient } = await import('@supabase/supabase-js');
-const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_ADMIN, {
+const supabaseUrl = localUrl(process.env.E2E_SUPABASE_URL, 'E2E_SUPABASE_URL');
+const appUrl = localUrl(process.env.E2E_BASE_URL, 'E2E_BASE_URL');
+const key = process.env.E2E_SUPABASE_SERVICE_ROLE_KEY;
+if (!key) throw new Error('E2E_SUPABASE_SERVICE_ROLE_KEY is required');
+
+const admin = createClient(supabaseUrl.href, key, {
   auth: { autoRefreshToken: false, persistSession: false },
+  global: { fetch: (input, init) => fetch(input, { ...init, redirect: 'error' }) },
 });
 
-const email = `e2e-${Date.now()}@mcppro-test.local`;
-const password = 'E2eTest!2345678';
-
-console.log('[1] creating confirmed user via service key...');
-const { data: created, error: createErr } = await admin.auth.admin.createUser({
-  email,
-  password,
-  email_confirm: true,
-});
-if (createErr) throw new Error('createUser failed: ' + createErr.message);
-console.log('    user id:', created.user.id);
-
+const email = `mcppro-e2e-${randomUUID()}@example.test`;
+const password = `LocalTest!-${randomUUID()}`;
 const browser = await chromium.launch();
+let userId;
 try {
+  const { data, error } = await admin.auth.admin.createUser({
+    email, password, email_confirm: true,
+  });
+  if (error || !data.user) throw new Error('Could not create the local test user');
+  userId = data.user.id;
+
   const page = await browser.newPage();
+  await page.goto(new URL('/signin?next=%2Fchat', appUrl).href);
+  await page.getByLabel(/email/i).fill(email);
+  await page.locator('input[type="password"]').fill(password);
+  await page.locator('button[type="submit"]').click();
+  await page.waitForURL(/\/chat\/[a-f0-9-]+$/, { timeout: 30_000 });
 
-  console.log('[2] signing in through the UI...');
-  await page.goto('http://127.0.0.1:3000/signin');
-  await page.fill('input[type="email"]', email);
-  await page.fill('input[type="password"]', password);
-  await page.click('button[type="submit"]');
-  await page.waitForURL((u) => !u.pathname.startsWith('/signin'), { timeout: 20000 });
-  console.log('    signed in, landed on:', page.url());
-
-  console.log('[3] opening /chat (creates a conversation)...');
-  await page.goto('http://127.0.0.1:3000/chat');
-  await page.waitForURL(/\/chat\/[a-f0-9-]+/, { timeout: 20000 });
-  console.log('    conversation:', page.url());
-
-  console.log('[4] sending a message...');
-  await page.fill('textarea', 'Reply with exactly one word: PONG');
-  await page.keyboard.press('Enter');
-
-  // Wait for the streamed assistant reply to render something.
-  await page.waitForFunction(
-    () => {
-      const marks = document.querySelectorAll('[data-role="assistant"], .assistant-message, [data-testid^="message-"]');
-      return Array.from(marks).some((el) => el.textContent && el.textContent.trim().length > 0);
-    },
-    { timeout: 60000 }
-  ).catch(() => {});
-
-  // Fallback: check that any markdown text beyond our prompt appeared.
-  await page.waitForTimeout(15000);
-  const bodyText = await page.evaluate(() => document.body.innerText);
-  const gotPong = /pong/i.test(bodyText);
-
-  console.log('[5] saving state:', gotPong ? 'STREAMED REPLY RECEIVED' : 'no explicit PONG found — dumping visible text tail');
-  if (!gotPong) {
-    console.log('---- body tail ----\n' + bodyText.slice(-800));
-  }
-
-  // Verify persistence: reload and confirm messages are still there.
-  await page.reload({ waitUntil: 'networkidle' });
-  const afterReload = await page.evaluate(() => document.body.innerText);
-  console.log('[6] after reload, message persisted:', /PONG|persistence/i.test(afterReload) || afterReload.includes('Reply with exactly one word'));
-
-  await page.screenshot({ path: 'test-results/live-journey.png', fullPage: true });
-  console.log('screenshot: test-results/live-journey.png');
+  const input = page.locator('textarea').first();
+  await input.fill('Reply with exactly one word: PONG');
+  const chatResponse = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/chat' && response.request().method() === 'POST',
+    { timeout: 30_000 },
+  );
+  await input.press('Enter');
+  expect((await chatResponse).ok()).toBe(true);
+  const answer = page.locator('[data-role="assistant"]').getByText(/^PONG[.!]?$/i);
+  await expect(answer).toBeVisible({ timeout: 60_000 });
+  await page.reload();
+  await expect(answer).toBeVisible({ timeout: 20_000 });
+  process.stdout.write('Local sign-in, assistant reply, and reload persistence passed.\n');
 } finally {
-  await browser.close();
-  // cleanup test user
-  if (created?.user?.id) {
-    await admin.auth.admin.deleteUser(created.user.id);
-    console.log('[7] test user deleted');
+  try {
+    await browser.close();
+  } finally {
+    if (userId) {
+      const { error } = await admin.auth.admin.deleteUser(userId);
+      if (error) throw new Error('Could not clean up the local test user');
+    }
   }
 }

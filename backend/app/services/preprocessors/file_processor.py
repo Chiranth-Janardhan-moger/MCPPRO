@@ -12,7 +12,6 @@ import mimetypes
 import logging
 from typing import Dict, Optional, List
 from urllib.parse import urlparse
-import httpx
 import pytesseract
 from PIL import Image
 
@@ -48,46 +47,9 @@ class FileProcessor:
         self.chunk_cleaner = ChunkCleaner(min_chunk_length)
         self.document_splitter = DocumentSplitter(chunk_size, chunk_overlap)
 
-    def _invalid(self):
-        return {"valid": False, "error": self.DEFAULT_ERROR_MSG}
-
     def _fail(self, msg: str | None = None):
         return {"success": False, "error": msg or self.DEFAULT_ERROR_MSG}
 
-
-    def validate_file_url(self, url: str) -> Dict:
-        """Validate file URL and check if file type is supported"""
-        from app.tools.url_request_tool import is_safe_url
-        safe, reason = is_safe_url(url)
-        if not safe:
-            return self._fail(f"Blocked URL: {reason}")
-        try:
-            with httpx.Client(follow_redirects=True, timeout=10.0) as client:
-                response = client.head(url)
-                response.raise_for_status()
-                
-                content_length = response.headers.get('content-length')
-                
-                if content_length and int(content_length) > self.max_file_size:
-                    return self._invalid()
-                
-                parsed_url = urlparse(url)
-                filename = os.path.basename(parsed_url.path.split('?')[0])
-                file_extension = os.path.splitext(filename)[1].lower()
-                
-                if not file_extension or file_extension not in self.supported_extensions:
-                    return self._invalid()
-                
-                return {
-                    "valid": True,
-                    "file_extension": file_extension,
-                    "filename": filename
-                }
-            
-        except httpx.HTTPError:
-            return self._invalid()
-        except Exception:
-            return self._invalid()
 
     def _bytes_to_tempfile(self, content: bytes, suffix: str = '.tmp') -> str:
         """Write bytes to a temporary file and return its path."""
@@ -101,26 +63,27 @@ class FileProcessor:
                 os.unlink(tmp.name)
             raise
 
-    def download_and_validate_file(self, url: str) -> Dict:
+    async def download_and_validate_file(self, url: str) -> Dict:
         """Download file and perform validation with in-memory buffer."""
-        from app.tools.url_request_tool import is_safe_url
+        from app.tools.url_request_tool import URLRequestTool, is_safe_url
         safe, reason = is_safe_url(url)
         if not safe:
             return self._fail(f"Blocked URL: {reason}")
         try:
-            # Download content to memory first
-            with httpx.Client(follow_redirects=True, timeout=30.0) as client:
-                response = client.get(url)
-                response.raise_for_status()
-                content = response.content
-            
-            if len(content) > self.max_file_size:
-                return self._fail()
-            
-            # Parse URL and filename
-            parsed_url = urlparse(url)
-            filename = os.path.basename(parsed_url.path.split('?')[0]) or "document"
+            filename = os.path.basename(urlparse(url).path) or "document"
             file_extension = os.path.splitext(filename)[1].lower()
+            if file_extension not in self.supported_extensions:
+                return self._fail()
+
+            content = bytearray()
+            session = await URLRequestTool._get_session()
+            async with session.get(url, allow_redirects=False) as response:
+                if not 200 <= response.status < 300:
+                    return self._fail()
+                async for chunk in response.content.iter_chunked(64 * 1024):
+                    if len(content) + len(chunk) > self.max_file_size:
+                        return self._fail()
+                    content.extend(chunk)
             
             # Detect MIME type using filename and content analysis
             detected_type = None
@@ -159,10 +122,6 @@ class FileProcessor:
                     detected_type = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
                 elif file_extension == '.xlsx':
                     detected_type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-            
-            # Validate file extension
-            if file_extension not in self.supported_extensions:
-                return self._fail()
             
             # Write to temp file only if validation passes
             temp_path = self._bytes_to_tempfile(content, file_extension)

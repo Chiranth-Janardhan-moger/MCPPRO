@@ -40,9 +40,11 @@ BEGIN
 END;
 $$;
 
-GRANT USAGE ON SCHEMA public TO authenticated;
-GRANT ALL ON TABLE documents TO authenticated;
-GRANT EXECUTE ON FUNCTION match_documents TO authenticated;
+ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE documents FROM anon, authenticated;
+REVOKE ALL ON FUNCTION match_documents(VECTOR, JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION match_documents TO service_role;
 
 CREATE OR REPLACE FUNCTION get_document_count(filter JSONB DEFAULT '{}')
 RETURNS INTEGER
@@ -59,7 +61,8 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION get_document_count TO authenticated;
+REVOKE ALL ON FUNCTION get_document_count(JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION get_document_count TO service_role;
 
 CREATE OR REPLACE FUNCTION delete_documents(filter JSONB DEFAULT '{}')
 RETURNS INTEGER
@@ -76,4 +79,5 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION delete_documents TO authenticated;
+REVOKE ALL ON FUNCTION delete_documents(JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION delete_documents TO service_role;

@@ -4,10 +4,12 @@ const eslintConfig = [
   {
     ignores: [
       ".next/**",
+      ".next-demo/**",
       "node_modules/**",
       "test-results/**",
       "playwright-report/**",
       "coverage/**",
+      ".pytest_cache/**",
       "dist/**",
       "out/**",
       "*.tsbuildinfo",

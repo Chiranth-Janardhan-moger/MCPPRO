@@ -20,5 +20,11 @@ export const headerConfig: HeaderConfig = {
     title: "MCPPro",
     icon: "/logo.svg"
   },
-  navigationLinks: []
+  navigationLinks: [
+    { href: "/#features", label: "Features" },
+    { href: "/#architecture", label: "Architecture" },
+    { href: "/about", label: "About" },
+    { href: "/mcp", label: "MCP Hub" },
+    { href: "/chat", label: "Chat" }
+  ]
 }

@@ -24,6 +24,7 @@ import { createSupabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
+import { safeAuthRedirect } from "@/lib/auth/redirect";
 
 const FormSchema = z.object({
   email: z.string().email({
@@ -35,13 +36,11 @@ const FormSchema = z.object({
 });
 
 export default function SignIn() {
-  const queryString =
-    typeof window !== "undefined" ? window?.location.search : "";
-  const urlParams = new URLSearchParams(queryString);
+  const urlParams = useSearchParams();
   const appName = process.env.NEXT_PUBLIC_APP_NAME || "MCPPro";
   const appIcon = process.env.NEXT_PUBLIC_APP_ICON || "/logo.svg";
 
-  const next = urlParams.get("next");
+  const next = safeAuthRedirect(urlParams.get("next"));
   
   return (
     <div className="flex min-h-[550px] w-[min(100%,24rem)] sm:w-full max-w-6xl mx-auto rounded-2xl overflow-hidden shadow-2xl bg-white dark:bg-zinc-900 flex-col lg:flex-row border border-blue-100/60 dark:border-blue-900/30">
@@ -117,23 +116,34 @@ export function SignInForm({ redirectTo }: { redirectTo: string }) {
     if (!isPending) {
       startTransition(async () => {
         const cleanEmail = data.email.trim().toLowerCase();
-        const cleanPassword = data.password.trim();
-        const { data: authData, error } = await supabase.auth.signInWithPassword({
+        const result = await supabase.auth.signInWithPassword({
           email: cleanEmail,
-          password: cleanPassword,
-        });
+          password: data.password,
+        }).catch(() => null);
+        if (!result || result.error?.name === 'AuthRetryableFetchError') {
+          form.setError('root', { message: 'Could not reach the sign-in service. Check your connection or try again later.' });
+          return;
+        }
+        const { data: authData, error } = result;
         if (error) {
-          toast.error(error.message || 'Invalid login credentials');
+          form.setError('root', { message: error.message || 'Invalid login credentials' });
         } else {
           const user = authData?.user;
           const email = (user?.email || cleanEmail || '').toLowerCase().trim();
-          const isAdmin =
-            email === 'chiranth@gmail.com' ||
-            user?.app_metadata?.role === 'admin' ||
-            user?.user_metadata?.role === 'admin' ||
-            user?.user_metadata?.is_admin === true;
+          let isAdmin = false;
+          let allowUserUploads = true;
+          try {
+            const checkRes = await fetch('/api/admin/check', { cache: 'no-store' });
+            if (checkRes.ok) {
+              const checkData = await checkRes.json();
+              isAdmin = Boolean(checkData?.authenticated && checkData?.isAdmin);
+              allowUserUploads = checkData?.allowUserUploads ?? true;
+            }
+          } catch {
+            isAdmin = false;
+          }
 
-          // Prime and invalidate React Query cache immediately so destination pages have instant state
+          // Prime React Query cache immediately so destination pages have verified server state
           if (user) {
             queryClient.setQueryData(['user'], user);
             queryClient.setQueryData(['admin-check'], {
@@ -141,11 +151,9 @@ export function SignInForm({ redirectTo }: { redirectTo: string }) {
               isAdmin,
               userEmail: email,
               userId: user.id,
-              allowUserUploads: true,
+              allowUserUploads,
             });
           }
-          queryClient.invalidateQueries({ queryKey: ['admin-check'] });
-          queryClient.invalidateQueries({ queryKey: ['user'] });
 
           toast.success(isAdmin ? 'Welcome, Administrator!' : 'Signed in successfully!');
           if (isAdmin) {
@@ -190,31 +198,37 @@ export function SignInForm({ redirectTo }: { redirectTo: string }) {
               <FormLabel className="font-medium text-sm text-zinc-700 dark:text-zinc-300">
                 Password
               </FormLabel>
-              <FormControl>
-                <div className="relative group">
+              <div className="relative group">
+                <FormControl>
                   <Input
                     className="h-10 sm:h-11 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border-zinc-200 dark:border-zinc-700/50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all duration-300 pr-10"
                     type={passwordReveal ? "text" : "password"}
                     {...field}
                   />
-                  <div
-                    className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 transition-colors"
-                    onClick={() => setPasswordReveal(!passwordReveal)}
-                  >
-                    {passwordReveal ? (
-                      <FaRegEye className="w-4 h-4" />
-                    ) : (
-                      <FaRegEyeSlash className="w-4 h-4" />
-                    )}
-                  </div>
-                </div>
-              </FormControl>
+                </FormControl>
+                <button
+                  type="button"
+                  aria-label={passwordReveal ? "Hide password" : "Show password"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+                  onClick={() => setPasswordReveal(!passwordReveal)}
+                >
+                  {passwordReveal ? (
+                    <FaRegEye className="w-4 h-4" />
+                  ) : (
+                    <FaRegEyeSlash className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
               <FormMessage className="text-red-500 text-xs sm:text-sm" />
             </FormItem>
           )}
         />
+        {form.formState.errors.root?.message && (
+          <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.message}</p>
+        )}
         <Button
           type="submit"
+          disabled={isPending}
           className="w-full h-10 sm:h-11 bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-500 hover:from-blue-700 hover:via-sky-600 hover:to-cyan-600 text-white rounded-xl font-medium transition-all duration-300 flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 cursor-pointer"
         >
           <AiOutlineLoading3Quarters
@@ -223,15 +237,15 @@ export function SignInForm({ redirectTo }: { redirectTo: string }) {
           Sign In
         </Button>
         <div className="text-center text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
-          <h1>
+          <p>
             Don&apos;t have an account yet?{" "}
             <Link
-              href={redirectTo ? `/register?next=${redirectTo}` : "/register"}
+              href={{ pathname: "/register", query: { next: redirectTo } }}
               className="text-blue-600 hover:text-blue-700 dark:text-sky-400 dark:hover:text-sky-300 font-medium transition-colors"
             >
               Register
             </Link>
-          </h1>
+          </p>
         </div>
       </form>
     </Form>

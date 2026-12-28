@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { createSupabaseBrowser } from '@/lib/supabase/client';
 
 export interface AdminCheckState {
@@ -12,78 +12,67 @@ export interface AdminCheckState {
   allowUserUploads: boolean;
 }
 
-export function useIsAdmin() {
-  const queryClient = useQueryClient();
+let authListenerCount = 0;
+let authUnsubscribe: (() => void) | null = null;
 
-  // Listen to Supabase auth state changes in real-time
-  useEffect(() => {
+function subscribeAuthChanges(queryClient: QueryClient) {
+  authListenerCount += 1;
+  if (!authUnsubscribe) {
     const supabase = createSupabaseBrowser();
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((event: any) => {
+    } = supabase.auth.onAuthStateChange((event: string) => {
       if (
         event === 'SIGNED_IN' ||
         event === 'SIGNED_OUT' ||
         event === 'TOKEN_REFRESHED' ||
-        event === 'USER_UPDATED' ||
-        event === 'INITIAL_SESSION'
+        event === 'USER_UPDATED'
       ) {
         queryClient.invalidateQueries({ queryKey: ['admin-check'] });
         queryClient.invalidateQueries({ queryKey: ['user'] });
       }
     });
+    authUnsubscribe = () => subscription.unsubscribe();
+  }
 
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, [queryClient]);
+  return () => {
+    authListenerCount -= 1;
+    if (authListenerCount <= 0 && authUnsubscribe) {
+      authUnsubscribe();
+      authUnsubscribe = null;
+      authListenerCount = 0;
+    }
+  };
+}
+
+export function useIsAdmin() {
+  const queryClient = useQueryClient();
+
+  useEffect(() => subscribeAuthChanges(queryClient), [queryClient]);
 
   const { data, isLoading, error, refetch } = useQuery<AdminCheckState>({
     queryKey: ['admin-check'],
     queryFn: async () => {
-      // 1. Direct local Supabase auth check (instant on client)
-      const supabase = createSupabaseBrowser();
-      const { data: sessionData } = await supabase.auth.getSession();
-      const sessionUser = sessionData?.session?.user;
-
-      let user: any = sessionUser;
-      if (!user) {
-        const { data: authData } = await supabase.auth.getUser();
-        user = authData?.user;
+      const res = await fetch('/api/admin/check', {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' },
+      });
+      if (!res.ok) {
+        throw new Error(`Admin check failed (${res.status})`);
       }
-
-      const email = (user?.email || '').toLowerCase().trim();
-      const isClientAdmin =
-        email === 'chiranth@gmail.com' ||
-        user?.app_metadata?.role === 'admin';
-
-      // 2. Server verification endpoint with no-cache headers
-      let serverData: any = {};
-      try {
-        const res = await fetch('/api/admin/check', {
-          cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache' },
-        });
-        if (res.ok) {
-          serverData = await res.json();
-        }
-      } catch (err) {
-        console.warn('[use-is-admin] Server check warning:', err);
-      }
-
-      // Must be authenticated to be admin
-      const isAuthenticated = Boolean(user) || Boolean(serverData?.authenticated);
-      const isAdmin = isAuthenticated && (isClientAdmin || Boolean(serverData?.isAdmin));
+      const serverData = await res.json();
+      const isAuthenticated = Boolean(serverData?.authenticated);
 
       return {
         authenticated: isAuthenticated,
-        isAdmin,
-        userEmail: email || serverData?.email,
-        userId: user?.id || serverData?.userId,
+        isAdmin: isAuthenticated && Boolean(serverData?.isAdmin),
+        userEmail: serverData?.email,
+        userId: serverData?.userId,
         allowUserUploads: serverData?.allowUserUploads ?? true,
       };
     },
-    staleTime: 5 * 1000,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 
   return {

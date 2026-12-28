@@ -1,0 +1,390 @@
+{
+  "scope": "Separately authored synthetic holdout, 24 tenants",
+  "model": null,
+  "recorded_utc": "2026-11-28T18:26:34.625691+00:00",
+  "context_sha256": "b42c5216a26d3cfc947054a583817c12058bbaae546022ba170fad0ee6aec48c",
+  "source_sha256": {
+    "scripts/benchmark_tenant_holdout.py": "ccfe9510f6cd28c8bccd7ccea54b9e0e39e2d884300dad0961efab0c989ab87e",
+    "scripts/benchmark_tenant_answers.py": "4ae893e33319923b25b8393bf7e181d246fb112cda869a50917933b3b237aa6c",
+    "scripts/benchmark_tenant_retrieval.py": "82d6eb5babd8e991c95b185cfb851c4bd8ef6f7e979d07c4e17b8589e5ad569c",
+    "scripts/benchmark_scoped_retrieval.py": "8f2aee0170dffbb330bbd3137691999c648e3abcda20cb27da7dd7050ad83f71",
+    "app/embedders/embedding_factory.py": "34aa2e478ef0483ddff1826ab261c4aa78e85eac4aa2083a7b4e16b0c19221dc",
+    "app/services/vector_stores/inmemory_vector_store.py": "224eab70d602168bb263df8e2339bbd48c4cc5cb8ee977c7d689a4fbbd6fcd1b",
+    "app/providers/openrouter_provider.py": "b3535cd344d587cc8d6afe6e9a631dbf3e72893ac9ddac5ffd1df1d8e185fb7d"
+  },
+  "results": [
+    {
+      "tenant": "0",
+      "question": "A lab freezer crossed its temperature limit. What are the freezer incident form code and the cold-room dispatch code, in that order?",
+      "required_ids": [
+        "H00-00-0",
+        "H00-00-1"
+      ],
+      "expected": "7080B892BED2 | 278E96967C7E",
+      "routes": [
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "H00-00-1",
+            "H00-00-0",
+            "H00-00-3",
+            "H00-00-2",
+            "H00-02-0"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "H00-00-1"
+          ],
+          "evidence_complete": false
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "H00-00-1",
+            "H00-00-0",
+            "H00-00-3",
+            "H00-00-2"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "H00-00-0",
+            "H00-00-1"
+          ],
+          "evidence_complete": true
+        }
+      ]
+    },
+    {
+      "tenant": "1",
+      "question": "During a museum loan arrival, which unpacking checklist code do I use, and which code books exhibit storage?",
+      "required_ids": [
+        "H01-01-0",
+        "H01-01-1"
+      ],
+      "expected": "58937FB1DD58 | BE7601549EC7",
+      "routes": [
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "H01-01-0"
+          ],
+          "evidence_complete": false
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "H01-01-0",
+            "H01-01-3",
+            "H01-01-1",
+            "H01-01-2"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "H01-01-0",
+            "H01-01-1"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "H01-01-0",
+            "H01-01-3",
+            "H01-01-1",
+            "H01-01-2",
+            "H01-02-1"
+          ],
+          "evidence_complete": true
+        }
+      ]
+    },
+    {
+      "tenant": "2",
+      "question": "We are hosting a field trip: give the permission-slip template code first, then the bus booking code.",
+      "required_ids": [
+        "H02-02-0",
+        "H02-02-1"
+      ],
+      "expected": "8E7C14CCB9AF | E43BDD9761D7",
+      "routes": [
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "H02-02-0",
+            "H02-02-1",
+            "H02-02-2",
+            "H02-02-3"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "H02-02-0",
+            "H02-02-1"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "H02-02-0",
+            "H02-02-1",
+            "H02-02-2",
+            "H02-02-3",
+            "H02-00-1"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "H02-02-0"
+          ],
+          "evidence_complete": false
+        }
+      ]
+    },
+    {
+      "tenant": "3",
+      "question": "For an instrument that is due for calibration, I need its calibration worksheet code followed by the bench reservation code.",
+      "required_ids": [
+        "H03-03-0",
+        "H03-03-1"
+      ],
+      "expected": "965BD7F3FD58 | 0A0BEBED7D80",
+      "routes": [
+        {
+          "method": "oracle",
+          "context_ids": [
+            "H03-03-0",
+            "H03-03-1"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "H03-03-3",
+            "H03-03-0",
+            "H03-03-1",
+            "H03-03-2",
+            "H03-02-2"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "H03-03-3"
+          ],
+          "evidence_complete": false
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "H03-03-3",
+            "H03-03-0",
+            "H03-03-1",
+            "H03-03-2"
+          ],
+          "evidence_complete": true
+        }
+      ]
+    },
+    {
+      "tenant": "0",
+      "question": "A greenhouse irrigation controller has stopped. Give the greenhouse maintenance order code, then the replacement controller inventory code.",
+      "required_ids": [
+        "H00-04-0",
+        "H00-04-1"
+      ],
+      "expected": "7A7684BFB93F | 97663E67A3A1",
+      "routes": [
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "H00-04-1",
+            "H00-04-0",
+            "H00-04-3",
+            "H00-04-2",
+            "H00-02-0"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [],
+          "evidence_complete": false
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "H00-04-1",
+            "H00-04-0",
+            "H00-04-3",
+            "H00-04-2"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "H00-04-0",
+            "H00-04-1"
+          ],
+          "evidence_complete": true
+        }
+      ]
+    },
+    {
+      "tenant": "1",
+      "question": "I need to restore a damaged film reel. Which reel assessment form code and storage vault request code apply?",
+      "required_ids": [
+        "H01-05-0",
+        "H01-05-1"
+      ],
+      "expected": "076812A2D2E3 | 6F05D8B0B47F",
+      "routes": [
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "H01-05-1"
+          ],
+          "evidence_complete": false
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "H01-05-1",
+            "H01-05-0",
+            "H01-05-3",
+            "H01-05-2"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "H01-05-0",
+            "H01-05-1"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "H01-05-1",
+            "H01-05-0",
+            "H01-05-3",
+            "H01-05-2",
+            "H01-02-1"
+          ],
+          "evidence_complete": true
+        }
+      ]
+    },
+    {
+      "tenant": "2",
+      "question": "When a cafeteria delivery misses its slot, what is the delivery exception report code and what is the unloading dock reserve code?",
+      "required_ids": [
+        "H02-06-0",
+        "H02-06-1"
+      ],
+      "expected": "13EB5E5314F3 | E797B57C7F82",
+      "routes": [
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "H02-06-1",
+            "H02-06-0",
+            "H02-06-3",
+            "H02-06-2",
+            "H02-02-0"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "H02-06-0",
+            "H02-06-1"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "H02-06-1",
+            "H02-06-0",
+            "H02-06-3",
+            "H02-06-2",
+            "H02-02-0"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [],
+          "evidence_complete": false
+        }
+      ]
+    },
+    {
+      "tenant": "3",
+      "question": "Our auditorium microphone failed. Return the microphone repair ticket code and then the temporary microphone checkout code.",
+      "required_ids": [
+        "H03-07-0",
+        "H03-07-1"
+      ],
+      "expected": "7EECBD7444A4 | 4E3598B8F015",
+      "routes": [
+        {
+          "method": "oracle",
+          "context_ids": [
+            "H03-07-0",
+            "H03-07-1"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "H03-07-1",
+            "H03-07-3",
+            "H03-07-0",
+            "H03-07-2",
+            "H03-04-3"
+          ],
+          "evidence_complete": true
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "H03-07-1"
+          ],
+          "evidence_complete": false
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "H03-07-1",
+            "H03-07-3",
+            "H03-07-0",
+            "H03-07-2"
+          ],
+          "evidence_complete": true
+        }
+      ]
+    }
+  ]
+}

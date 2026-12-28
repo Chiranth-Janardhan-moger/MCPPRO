@@ -11,6 +11,32 @@ from app.providers.tool_calling import (
 )
 
 
+async def test_worker_dispatch_only_uses_advertised_tools_and_server_scope():
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.services.agents.worker_mcppro_agent import WorkerMCPPro
+    from app.tools.base import ToolResult
+
+    registry = MagicMock()
+    registry.get_tools_for_llm.return_value = [{"name": "retrieve_context"}, {"name": "other_tool"}]
+    registry.execute_tool = AsyncMock(return_value=ToolResult(success=True))
+    provider = MagicMock()
+    provider.get_langchain_llm.return_value.invoke.return_value = AIMessage(content="Done")
+    provider.chat_completion_with_tools = AsyncMock(side_effect=[
+        wrap_ai_message(AIMessage(content="", tool_calls=[
+            {"name": "other_tool", "args": {}, "id": "ignored"},
+            {"name": "retrieve_context", "args": {"questions": ["policy"], "k": 20}, "id": "search"},
+        ])),
+        wrap_ai_message(AIMessage(content="Done")),
+    ])
+
+    answer, calls = await WorkerMCPPro(provider, registry=registry).answer_question("policy", k=3)
+
+    assert answer == "Done"
+    assert [call["result"]["success"] for call in calls] == [False, True]
+    registry.execute_tool.assert_awaited_once_with("retrieve_context", questions=["policy"], k=3, document_id="")
+
+
 def _openai_conversation():
     return [
         {"role": "system", "content": "You are a helpful agent."},

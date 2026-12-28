@@ -3,14 +3,11 @@ import '@astryxdesign/core/reset.css'
 import '@astryxdesign/core/astryx.css'
 import '@astryxdesign/theme-neutral/theme.css'
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
 import { Theme } from '@astryxdesign/core'
 import { neutralTheme } from '@astryxdesign/theme-neutral/built'
 import { ThemeProvider } from "@/components/global/theme-provider"
 import QueryProvider from "@/components/global/query-provider";
 import { Toaster } from "@/components/ui/toaster"
-
-const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
   title: 'MCPPro',
@@ -39,7 +36,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className="h-full light" style={{ colorScheme: 'light' }} suppressHydrationWarning>
-      <body className={`${inter.className} h-full`}>
+      <body className="h-full">
         <ThemeProvider>
           <QueryProvider>
             <Theme theme={neutralTheme}>{children}</Theme>

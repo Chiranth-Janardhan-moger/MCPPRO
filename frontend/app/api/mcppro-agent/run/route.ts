@@ -7,11 +7,10 @@ import { logMCPProRequest, type ToolCall } from '@/lib/mcppro-agent-logger';
 import { parseSimpleAnswers } from '@/lib/mcppro-agent-utils';
 import { getUser } from '@/app/chat/hooks/get-user';
 import { runWithRequestContext } from '@/lib/request-context';
+import { inputErrorResponse, readJsonBody } from '@/lib/api/input';
+import { agentRunSchema } from '@/lib/api/schemas';
 
 export const maxDuration = 60;
-
-const MAX_QUESTIONS = 25;
-const MAX_TEXT_LENGTH = 8_000;
 
 export async function POST(req: Request) {
   const startTime = Date.now();
@@ -28,42 +27,19 @@ export async function POST(req: Request) {
       });
     }
 
-    const requestBody = await req.json();
-
-    url = typeof requestBody.url === 'string' ? requestBody.url : '';
-    query = typeof requestBody.query === 'string' ? requestBody.query : '';
-    questions = Array.isArray(requestBody.questions)
-      ? requestBody.questions.filter((q: unknown) => typeof q === 'string')
-      : [];
-    const selectedModel =
-      typeof requestBody.selectedModel === 'string'
-        ? requestBody.selectedModel
-        : undefined;
-
-    if (url.length > MAX_TEXT_LENGTH || query.length > MAX_TEXT_LENGTH) {
-      return new Response(
-        JSON.stringify({ error: `url/query must be <= ${MAX_TEXT_LENGTH} chars` }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
+    let requestBody;
+    try {
+      requestBody = agentRunSchema.parse(await readJsonBody(req));
+    } catch (error) {
+      return inputErrorResponse(error);
     }
 
-    if (
-      questions.length === 0 ||
-      questions.length > MAX_QUESTIONS ||
-      questions.some((q: string) => q.length > MAX_TEXT_LENGTH)
-    ) {
-      return new Response(
-        JSON.stringify({
-          error: `Expected 1-${MAX_QUESTIONS} questions, each <= ${MAX_TEXT_LENGTH} chars`,
-        }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
+    ({ url, query, questions } = requestBody);
+    const { selectedModel } = requestBody;
 
     const tools = getStaticTools();
 
     try {
-      await mcpClientManager.init();
       const mcpTools = await mcpClientManager.getAllTools();
       Object.assign(tools, mcpTools);
     } catch (error) {
@@ -166,7 +142,7 @@ export async function POST(req: Request) {
     });
 
     return new Response(
-      JSON.stringify({ error: error.message || 'An unexpected error occurred.' }),
+      JSON.stringify({ error: 'The request could not be completed.' }),
       {
         status: 500,
         headers: { 'Content-Type': 'application/json' },

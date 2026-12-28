@@ -1,6 +1,7 @@
 from langchain_qdrant import QdrantVectorStore
 from app.embedders.embedding_factory import EmbeddingFactory
 from qdrant_client import QdrantClient
+from qdrant_client import models
 from qdrant_client.http.models import Distance, VectorParams, HnswConfigDiff, SearchParams
 from app.services.vector_stores.base_vector_store import BaseVectorStore
 from typing import List, Dict, Optional, Any
@@ -256,6 +257,21 @@ class QdrantVectorStoreService(BaseVectorStore):
             print(f"Error deleting documents: {e}")
             return False
     
+    def delete_by_document_id(self, document_id: str, *, user_id: str, is_global: bool) -> bool:
+        filters = [models.FieldCondition(key="metadata.document_id", match=models.MatchValue(value=document_id))]
+        filters.append(models.FieldCondition(key="metadata.is_global", match=models.MatchValue(value=is_global)))
+        if not is_global:
+            filters.append(models.FieldCondition(key="metadata.user_id", match=models.MatchValue(value=user_id)))
+        try:
+            result = self.client.delete(
+                collection_name=self.collection_name,
+                points_selector=models.Filter(must=filters),
+                wait=True,
+            )
+            return result.status == models.UpdateStatus.COMPLETED
+        except Exception:
+            return False
+
     def get_document_count(self, namespace: Optional[str] = None) -> int:
         """Get total document count"""
         try:
@@ -308,6 +324,8 @@ class QdrantVectorStoreService(BaseVectorStore):
                         "file_name": file_name,
                         "status": "ready",
                         "chunk_count": 0,
+                        "user_id": meta.get("user_id"),
+                        "is_global": meta.get("is_global") is True,
                     }
                 by_id[doc_id]["chunk_count"] += 1
             return list(by_id.values())

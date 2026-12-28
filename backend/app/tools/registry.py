@@ -15,9 +15,9 @@ class ToolRegistry:
     made the whole API unbootable without a full environment configured.
     """
 
-    def __init__(self):
-        self._tools: Dict[str, BaseTool] = {}
-        self._initialized = False
+    def __init__(self, tools: List[BaseTool] | None = None):
+        self._tools = {tool.name: tool for tool in (tools or [])}
+        self._initialized = tools is not None
 
     def _ensure_initialized(self):
         if self._initialized:

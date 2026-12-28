@@ -72,13 +72,27 @@ export function Header({ config }: HeaderProps) {
                 </span>
               </Link>
 
-              {/* Center Option (Admin Panel link only visible when logged in as Admin) */}
-              <div className="flex items-center justify-center">
+              {/* Center Navigation & Admin Panel */}
+              <div className="hidden md:flex items-center justify-center gap-1">
+                {(config?.navigationLinks || []).map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className={cn(
+                      "px-3 py-1.5 rounded-full text-xs font-medium transition-colors",
+                      pathname === link.href
+                        ? "bg-muted text-foreground"
+                        : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                    )}
+                  >
+                    {link.label}
+                  </Link>
+                ))}
                 {isAdmin && (
                   <Link
                     href="/admin"
                     className={cn(
-                      "flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold transition-all shadow-xs",
+                      "ml-1 flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold transition-all shadow-xs",
                       pathname.startsWith("/admin")
                         ? "bg-blue-600 text-white shadow-blue-500/20"
                         : "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 hover:bg-blue-600 hover:text-white"

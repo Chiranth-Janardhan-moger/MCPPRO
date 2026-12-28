@@ -1,302 +1,164 @@
 "use client";
 
-
-
-import { useChat } from '@ai-sdk/react'; // Update import to support RSC and handle streamed UI components
-
-import { Messages } from "./messages";
-
-import { MultimodalInput } from "./multimodal-input";
-
-import { ChatHeader } from "./chat-header";
-
-import { Message } from "ai";
-
-import { saveMessages } from "../actions";
-
-import { useState, useMemo } from "react";
-
-import { useQuery } from "@tanstack/react-query";
-
-import { MODEL_CATALOG } from "@/lib/ai/models";
-
-import { getUserApiKeys } from "@/components/global/api-keys-dialog";
-
-
-
-interface ChatProps {
-
-  id: string;
-
-  initialMessages?: Message[];
-
-}
-
-
+import { useChat } from '@ai-sdk/react';
+import { useQuery } from '@tanstack/react-query';
+import type { Message } from 'ai';
+import { useRef, useState } from 'react';
+import { getUserApiKeys } from '@/components/global/api-keys-dialog';
+import { Button } from '@/components/ui/button';
+import { MODEL_CATALOG } from '@/lib/ai/models';
+import { saveChatMessage } from '../actions';
+import { ChatHeader } from './chat-header';
+import { Messages } from './messages';
+import { MultimodalInput } from './multimodal-input';
 
 interface ApiModelsResponse {
-
   defaultModel: string | null;
-
-  models: {
-
-    id: string;
-
-    label: string;
-
-    provider?: string;
-
-    freeTier?: boolean;
-
-    inputPricePerMTok?: number;
-
-    outputPricePerMTok?: number;
-
-  }[];
-
+  models: { id: string; label: string; provider?: string; freeTier?: boolean;
+    inputPricePerMTok?: number; outputPricePerMTok?: number }[];
 }
 
+const fallbackModels = MODEL_CATALOG.map((model) => ({ ...model, value: model.id }));
+const localDemo = process.env.NEXT_PUBLIC_MCPPRO_LOCAL_DEMO === '1';
+const demoModel = { value: 'gpt-4o-mini', label: 'Local demo (scripted)' };
 
-
-/** Static fallback derived from the curated catalog (client-safe). */
-
-function staticUiModels() {
-
-  return MODEL_CATALOG.map((m) => ({
-
-    value: m.id,
-
-    label: m.label,
-
-    provider: m.provider,
-
-    freeTier: m.freeTier,
-
-    inputPricePerMTok: m.inputPricePerMTok,
-
-    outputPricePerMTok: m.outputPricePerMTok,
-
-  }));
-
-}
-
-
-
-export function Chat({ id, initialMessages = [] }: ChatProps) {
-
+export function Chat({ id, initialMessages = [] }: { id: string; initialMessages?: Message[] }) {
   const { data: modelsData } = useQuery<ApiModelsResponse>({
-
     queryKey: ['models'],
-
     queryFn: async () => {
-
       const res = await fetch('/api/models');
-
-      if (!res.ok) throw new Error('failed to load models');
-
+      if (!res.ok) throw new Error('Failed to load models');
       return res.json();
-
     },
-
     staleTime: 5 * 60 * 1000,
-
     retry: 1,
-
+    enabled: !localDemo,
   });
+  const uiModels = localDemo ? [demoModel] : modelsData?.models.length
+    ? modelsData.models.map((model) => ({ ...model, value: model.id }))
+    : fallbackModels;
+  const [selectedModel, setSelectedModel] = useState('');
+  const activeModel = localDemo ? demoModel.value : selectedModel || modelsData?.defaultModel || uiModels[0]?.value || 'gemini-2.5-flash';
 
+  const [working, setWorking] = useState(false);
+  const [failed, setFailed] = useState<'send' | 'reply' | 'save' | null>(null);
+  const unsavedReply = useRef<Message | null>(null);
+  const pendingDraft = useRef<Message | null>(null);
+  const savingReply = useRef<Promise<void> | null>(null);
+  const lock = useRef(false);
 
+  async function persist(message: Message) {
+    try {
+      return await saveChatMessage(message, id);
+    } catch {
+      return false;
+    }
+  }
 
-  const uiModels = useMemo(
+  async function persistReply(message: Message) {
+    if (await persist(message)) {
+      unsavedReply.current = null;
+    } else {
+      unsavedReply.current = message;
+      setFailed('save');
+    }
+  }
 
-    () =>
-
-      modelsData?.models?.length
-
-        ? modelsData.models.map((m) => ({
-
-            value: m.id,
-
-            label: m.label,
-
-            provider: (m as { provider?: string }).provider,
-
-            freeTier: m.freeTier,
-
-            inputPricePerMTok: m.inputPricePerMTok,
-
-            outputPricePerMTok: m.outputPricePerMTok,
-
-          }))
-
-        : staticUiModels(),
-
-    [modelsData]
-
-  );
-
-
-
-  const [selectedModel, setSelectedModel] = useState<string>('');
-
-  const activeModel = selectedModel || modelsData?.defaultModel || uiModels[0]?.value || 'gemini-2.5-flash';
-
-
-
-  const { messages, input, setInput, handleInputChange, handleSubmit, status, data, append } = useChat({
-
+  const { messages, input, setInput, handleInputChange, status, append, reload, addToolResult } = useChat({
+    id,
     initialMessages,
-
     api: '/api/chat',
-
-    onFinish: async (message) => {
-
-      // Save the completed assistant message
-
-      if (message.role === 'assistant') {
-
-        await saveMessages([message], id);
-
+    maxSteps: 5,
+    onFinish: (message, { finishReason }) => {
+      const awaitingClientTool = message.toolInvocations?.some(
+        (t) => t.toolName === 'requestLocalWeather' && t.state !== 'result'
+      );
+      if (awaitingClientTool) return;
+      if (message.role !== 'assistant' || finishReason === 'error' ||
+          (!message.content.trim() && !message.toolInvocations?.length)) {
+        setFailed('reply');
+        return;
       }
-
+      savingReply.current = persistReply({ ...message, id: crypto.randomUUID() });
     },
-
-    onError: async (error) => {
-
-      console.error("Error fetching response:", error);
-
-    },
-
-    experimental_prepareRequestBody: (body) => {
-
-      const customApiKeys = typeof window !== 'undefined' ? getUserApiKeys() : {};
-
-      return {
-
-        ...body,
-
-        selectedModel: activeModel,
-
-        customApiKeys,
-
-      };
-
-    },
-
+    onError: () => setFailed('reply'),
+    experimental_prepareRequestBody: ({ messages }) => ({
+      messages: messages.slice(-100),
+      selectedModel: activeModel,
+      customApiKeys: localDemo ? {} : getUserApiKeys(),
+    }),
   });
 
+  async function run(task: () => Promise<unknown>) {
+    if (lock.current) return;
+    lock.current = true;
+    savingReply.current = null;
+    setFailed(null);
+    setWorking(true);
+    try {
+      await task();
+      await savingReply.current;
+    } finally {
+      lock.current = false;
+      setWorking(false);
+    }
+  }
 
-
-  // Custom submit handler to make chat feel snappy
-
-  const customHandleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-
-    e.preventDefault();
-
-    const content = input.trim();
-
-    if (!content) return;
-
-
-
-    const userMessage: Message = {
-
-      id: crypto.randomUUID(),
-
-      role: 'user',
-
-      content,
-
-    };
-
-
-
-    // Append message to UI and send to API with active model and custom API keys
-
-    append(userMessage, {
-
-      body: {
-
-        selectedModel: activeModel,
-
-        customApiKeys: typeof window !== 'undefined' ? getUserApiKeys() : {},
-
-      },
-
+  function sendPrompt(prompt: string) {
+    const content = prompt.trim();
+    if (!content || unsavedReply.current) return;
+    void run(async () => {
+      const draft = pendingDraft.current;
+      const message = draft?.content === content ? draft : {
+        id: crypto.randomUUID(), role: 'user' as const, content,
+      };
+      pendingDraft.current = message;
+      if (!await persist(message)) {
+        setInput(content);
+        setFailed('send');
+        return;
+      }
+      pendingDraft.current = null;
+      setInput('');
+      await append(message);
     });
+  }
 
-
-
-    // Clear input
-
-    setInput('');
-
-
-
-    // Save message to DB in background
-
-    saveMessages([userMessage], id);
-
-  };
-
-
-
+  const streaming = status === 'submitted' || status === 'streaming';
   return (
-
     <div className="relative flex-1 flex flex-col h-full bg-gradient-to-br from-blue-50/60 via-white to-sky-50/50 dark:from-zinc-950 dark:via-zinc-900 dark:to-blue-950/20">
-
       <ChatHeader chatId={id} messages={messages} />
-
       <div className="flex-1 overflow-auto">
-
-        <Messages
-
-          isLoading={status === 'submitted' || status === 'streaming'}
-
-          messages={messages}
-
-        />
-
+        <Messages isLoading={streaming} messages={messages} addToolResult={addToolResult} />
       </div>
-
       <div className="sticky bottom-0 bg-gradient-to-t from-white via-white/90 to-transparent dark:from-zinc-950 dark:via-zinc-950/90 pt-4">
-
         <div className="mx-auto max-w-3xl px-4 pb-4">
-
+          {localDemo && <p className="mb-2 text-xs text-muted-foreground">Local demo: replies are scripted. Live models and API keys are only available in the normal app.</p>}
+          {failed && (
+            <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 text-sm text-destructive">
+              {failed === 'send' ? 'Your message could not be saved. Your draft is still here.' :
+                failed === 'reply' ? 'The reply did not finish. Your message was saved.' :
+                  'The reply is visible but could not be saved. Retry before leaving this chat.'}
+              {failed === 'reply' && <Button type="button" size="sm" variant="outline" onClick={() => void run(reload)}>Retry reply</Button>}
+              {failed === 'save' && <Button type="button" size="sm" variant="outline" onClick={() => {
+                const reply = unsavedReply.current;
+                if (reply) void run(() => persistReply(reply));
+              }}>Retry save</Button>}
+            </div>
+          )}
           <MultimodalInput
-
-            chatId={id}
-
-            messages={messages}
-
-            append={append}
-
             value={input}
-
             onChange={handleInputChange}
-
-            handleSubmit={customHandleSubmit}
-
-            isLoading={status === 'submitted' || status === 'streaming'}
-
+            handleSubmit={(event) => { event.preventDefault(); sendPrompt(input); }}
+            isLoading={working || streaming}
+            blocked={failed === 'save'}
+            showSuggestions={!messages.length && failed !== 'send'}
+            sendPrompt={sendPrompt}
             models={uiModels}
-
-            modelState={{
-
-              selectedModel: activeModel,
-
-              setSelectedModel,
-
-            }}
-
+            modelState={{ selectedModel: activeModel, setSelectedModel }}
           />
-
         </div>
-
       </div>
-
     </div>
-
   );
-
 }
-

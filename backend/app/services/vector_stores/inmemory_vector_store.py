@@ -6,6 +6,7 @@ from typing import List, Dict, Optional, Any
 from langchain_core.documents import Document
 from app.config.settings import settings
 from pathlib import Path
+import re
 import uuid
 import tempfile
 import os
@@ -76,9 +77,9 @@ class InMemoryVectorStoreService(BaseVectorStore):
                     base_filter = {key: val for key, val in filter.items() if key != "user_id"}
                     def filter_fn(doc):
                         meta = getattr(doc, "metadata", {}) or {}
-                        is_global = bool(meta.get("is_global", False))
+                        is_global = meta.get("is_global") is True
                         doc_user = meta.get("user_id")
-                        user_matches = is_global or (doc_user == user_id) or (not doc_user or doc_user == "anonymous")
+                        user_matches = is_global or doc_user == user_id
                         if not user_matches:
                             return False
                         return all(meta.get(key) == val for key, val in base_filter.items())
@@ -129,19 +130,21 @@ class InMemoryVectorStoreService(BaseVectorStore):
             print(f"Error deleting documents: {e}")
             return False
 
-    def delete_by_document_id(self, document_id: str, namespace: Optional[str] = None) -> bool:
+    def delete_by_document_id(self, document_id: str, *, user_id: str, is_global: bool) -> bool:
         """Delete all chunks whose metadata contains document_id."""
         try:
             matching_ids = []
             for chunk_id, value in list(self.vector_store.store.items()):
                 meta = value.get("metadata") if isinstance(value, dict) else getattr(value, "metadata", {})
-                if meta and str(meta.get("document_id")) == str(document_id):
+                if meta and meta.get("document_id") == document_id and (
+                    meta.get("is_global") is True if is_global
+                    else meta.get("is_global") is not True and meta.get("user_id") == user_id
+                ):
                     matching_ids.append(chunk_id)
             if matching_ids:
                 self.vector_store.delete(ids=matching_ids)
                 print(f"Deleted {len(matching_ids)} chunks for document_id={document_id}")
-                return True
-            return False
+            return True
         except Exception as e:
             print(f"Error deleting by document_id {document_id}: {e}")
             return False
@@ -196,6 +199,8 @@ class InMemoryVectorStoreService(BaseVectorStore):
                         "id": doc_id,
                         "file_name": str(metadata.get("source", doc_id)),
                         "chunk_count": 0,
+                        "user_id": metadata.get("user_id"),
+                        "is_global": metadata.get("is_global") is True,
                     },
                 )
                 entry["chunk_count"] += 1
@@ -291,9 +296,9 @@ class InMemoryVectorStoreService(BaseVectorStore):
                     base_filter = {key: val for key, val in filter.items() if key != "user_id"}
                     def filter_fn(doc):
                         meta = getattr(doc, "metadata", {}) or {}
-                        is_global = bool(meta.get("is_global", False))
+                        is_global = meta.get("is_global") is True
                         doc_user = meta.get("user_id")
-                        user_matches = is_global or (doc_user == user_id) or (not doc_user or doc_user == "anonymous")
+                        user_matches = is_global or doc_user == user_id
                         if not user_matches:
                             return False
                         return all(meta.get(key) == val for key, val in base_filter.items())
@@ -404,72 +409,58 @@ class InMemoryVectorStoreService(BaseVectorStore):
     def get_temp_dump_path(self) -> str:
         """Get a temporary file path for dumping"""
         # Use the vector_store_cache directory instead of system temp to avoid cross-device issues
-        cache_dir = Path("vector_store_cache")
-        cache_dir.mkdir(exist_ok=True)
-        temp_file = f"temp_vector_store_{uuid.uuid4().hex[:8]}.vs"
+        cache_dir = self.cache_manager.cache_dir
+        temp_file = f"temp_vector_store_{uuid.uuid4().hex}.vs"
         return str(cache_dir / temp_file)
     
     def supports_caching(self) -> bool:
         """Check if this vector store supports caching"""
         return True
     
-    def load_from_cache(self, document_url: str) -> bool:
-        """Load cached chunks into the shared store WITHOUT replacing it.
-
-        The cached dump is loaded into a temporary store and its entries are
-        merged into the live one. Swapping ``self.vector_store`` in-place
-        (the old behaviour) let a concurrent cache-load wipe another
-        request's index mid-flight.
-        """
+    def load_from_cache(self, cache_key: str, document_id: str) -> int:
+        """Merge only the requested document's cached chunks into the live store."""
         try:
-            cached_path = self.cache_manager.get_cache_path(document_url)
-            if cached_path:
-                print(f"Loading cached vector store for: {document_url[:50]}...")
-
-                cached_store = InMemoryVectorStore.load(
-                    cached_path, embedding=self.embeddings
-                )
-                # Merge cached entries into the live store (skip ids that
-                # already exist to keep the operation idempotent).
-                for key, value in cached_store.store.items():
-                    if key not in self.vector_store.store:
-                        self.vector_store.store[key] = value
-
-                print("Successfully merged cached vector store")
-                return True
-            return False
+            cached_path = self.cache_manager.get_cache_path(cache_key)
+            if not cached_path or not document_id:
+                return 0
+            cached_store = InMemoryVectorStore.load(cached_path, embedding=self.embeddings)
+            count = 0
+            for key, value in cached_store.store.items():
+                if isinstance(value, dict) and (value.get("metadata") or {}).get("document_id") == document_id:
+                    self.vector_store.store.setdefault(key, value)
+                    count += 1
+            return count
         except Exception as e:
             print(f"Failed to load cached vector store: {e}")
-            return False
+            return 0
     
-    def save_to_cache(self, document_url: str) -> bool:
+    def save_to_cache(self, document_url: str, document_id: str) -> bool:
         """Save current document chunks to cache for document URL. Returns True if successful."""
+        temp_path = Path(self.get_temp_dump_path())
         try:
-            temp_path = self.get_temp_dump_path()
-            doc_id = str(uuid.uuid5(uuid.NAMESPACE_URL, document_url))
-
-            # Isolate entries belonging to this document_url/doc_id to prevent cross-document cache bleed
             filtered_store = InMemoryVectorStore(embedding=self.embeddings)
-            for key, value in self.vector_store.store.items():
+            for key, value in self.vector_store.store.copy().items():
                 if isinstance(value, dict):
                     meta = value.get("metadata") or {}
                 else:
                     meta = getattr(value, "metadata", None) or {}
                 
-                if meta.get("document_id") == doc_id or meta.get("source") == document_url:
+                if meta.get("document_id") == document_id:
                     filtered_store.store[key] = value
 
-            # If specific chunks were matched, dump only them; otherwise dump all as fallback
-            target_store = filtered_store if filtered_store.store else self.vector_store
-            target_store.dump(temp_path)
+            if not filtered_store.store:
+                return False
+            filtered_store.dump(str(temp_path))
 
-            success = self.cache_manager.cache_vector_store(document_url, temp_path)
+            success = self.cache_manager.cache_vector_store(document_url, str(temp_path))
             if success:
                 print("Successfully cached vector store for future use")
             return success
         except Exception as e:
             print(f"Failed to cache vector store: {e}")
             return False
+        finally:
+            temp_path.unlink(missing_ok=True)
     
     def has_cache(self, document_url: str) -> bool:
         """Check if cache exists for document URL"""

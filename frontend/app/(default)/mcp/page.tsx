@@ -18,13 +18,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { toast } from "sonner";
 import {
   Blocks,
@@ -84,13 +77,10 @@ export default function MCPConnectionsPage() {
   // New server form state
   const [newServerName, setNewServerName] = useState("");
   const [newServerUrl, setNewServerUrl] = useState("");
-  const [newServerTransport, setNewServerTransport] = useState<"http" | "stdio">("http");
-  const [newServerCommand, setNewServerCommand] = useState("");
-  const [newServerArgs, setNewServerArgs] = useState("");
 
   // Tool Playground state
-  const [playgroundTool, setPlaygroundTool] = useState<string>("");
-  const [playgroundArgs, setPlaygroundArgs] = useState<string>("{\n  \"query\": \"quantum computing advances\"\n}");
+  const [selectedPlaygroundTool, setSelectedPlaygroundTool] = useState<ToolItem | null>(null);
+  const [playgroundArgs, setPlaygroundArgs] = useState<string>("{\n  \"questions\": [\"What is the summary?\"],\n  \"k\": 5\n}");
   const [playgroundResult, setPlaygroundResult] = useState<any | null>(null);
   const [isRunningPlayground, setIsRunningPlayground] = useState(false);
 
@@ -124,7 +114,10 @@ export default function MCPConnectionsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, enabled }),
       });
-      if (!res.ok) throw new Error("Failed to update server");
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || "Failed to update server");
+      }
       return res.json();
     },
     onSuccess: (data, vars) => {
@@ -137,30 +130,27 @@ export default function MCPConnectionsPage() {
     },
   });
 
-  // Add custom server mutation
+  // Add custom HTTP server mutation
   const addMutation = useMutation({
     mutationFn: async () => {
       if (!newServerName.trim()) throw new Error("Server name is required");
-      const body: any = {
+      if (!newServerUrl.trim()) throw new Error("URL is required for HTTP transport");
+      const body = {
         name: newServerName.trim().toLowerCase(),
         enabled: true,
-        transport: newServerTransport,
+        transport: "http" as const,
+        url: newServerUrl.trim(),
       };
-      if (newServerTransport === "http") {
-        if (!newServerUrl.trim()) throw new Error("URL is required for HTTP transport");
-        body.url = newServerUrl.trim();
-      } else {
-        if (!newServerCommand.trim()) throw new Error("Command is required for stdio transport");
-        body.command = newServerCommand.trim();
-        body.args = newServerArgs.split(" ").filter(Boolean);
-      }
 
       const res = await fetch("/api/mcp/servers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Failed to add MCP server");
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || "Failed to add MCP server");
+      }
       return res.json();
     },
     onSuccess: () => {
@@ -168,8 +158,6 @@ export default function MCPConnectionsPage() {
       setIsAddDialogOpen(false);
       setNewServerName("");
       setNewServerUrl("");
-      setNewServerCommand("");
-      setNewServerArgs("");
       queryClient.invalidateQueries({ queryKey: ["mcp-servers"] });
       queryClient.invalidateQueries({ queryKey: ["mcp-tools"] });
     },
@@ -188,10 +176,12 @@ export default function MCPConnectionsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ serverName }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       setTestResult(data);
-      if (data.success) {
-        toast.success(data.message);
+      if (res.ok && data.success) {
+        toast.success(
+          `Connected to ${data.serverName} (${data.toolCount ?? 0} tools, ${data.latencyMs ?? 0}ms)`
+        );
       } else {
         toast.error(data.error || "Connection test failed");
       }
@@ -202,6 +192,7 @@ export default function MCPConnectionsPage() {
     }
   };
 
+  const canEdit = Boolean(serversData?.editable);
   const servers: ServerItem[] = serversData?.servers || [];
   const tools: ToolItem[] = toolsData?.tools || [];
   const featuredServers = servers.filter((s) => s.featured);
@@ -257,6 +248,7 @@ export default function MCPConnectionsPage() {
             <span>Refresh</span>
           </Button>
 
+          {canEdit ? (
           <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
             <DialogTrigger asChild>
               <Button size="sm" className="h-9 px-4 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold gap-1.5 shadow-sm shadow-blue-500/20">
@@ -271,7 +263,7 @@ export default function MCPConnectionsPage() {
                   Connect Custom MCP Server
                 </DialogTitle>
                 <DialogDescription className="text-xs">
-                  Add an external Streamable HTTP (SSE) endpoint or local stdio tool server.
+                  Add an external Streamable HTTP endpoint. Remote endpoints must use HTTPS.
                 </DialogDescription>
               </DialogHeader>
 
@@ -287,53 +279,14 @@ export default function MCPConnectionsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Transport Protocol</Label>
-                  <Select
-                    value={newServerTransport}
-                    onValueChange={(val: "http" | "stdio") => setNewServerTransport(val)}
-                  >
-                    <SelectTrigger className="h-9 text-xs">
-                      <SelectValue placeholder="Select transport" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="http" className="text-xs">Streamable HTTP / SSE Endpoint</SelectItem>
-                      <SelectItem value="stdio" className="text-xs">Local Stdio Process (npx / node / python)</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <Label className="text-xs font-semibold">Streamable HTTP URL</Label>
+                  <Input
+                    placeholder="https://mcp.yourdomain.com/mcp or http://127.0.0.1:8002/mcp"
+                    value={newServerUrl}
+                    onChange={(e) => setNewServerUrl(e.target.value)}
+                    className="h-9 text-xs font-mono"
+                  />
                 </div>
-
-                {newServerTransport === "http" ? (
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold">Server URL</Label>
-                    <Input
-                      placeholder="https://mcp.yourdomain.com/sse or http://127.0.0.1:8000/mcp"
-                      value={newServerUrl}
-                      onChange={(e) => setNewServerUrl(e.target.value)}
-                      className="h-9 text-xs font-mono"
-                    />
-                  </div>
-                ) : (
-                  <>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">Command</Label>
-                      <Input
-                        placeholder="npx or python"
-                        value={newServerCommand}
-                        onChange={(e) => setNewServerCommand(e.target.value)}
-                        className="h-9 text-xs font-mono"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">Arguments</Label>
-                      <Input
-                        placeholder="-y @modelcontextprotocol/server-name"
-                        value={newServerArgs}
-                        onChange={(e) => setNewServerArgs(e.target.value)}
-                        className="h-9 text-xs font-mono"
-                      />
-                    </div>
-                  </>
-                )}
               </div>
 
               <DialogFooter>
@@ -356,6 +309,11 @@ export default function MCPConnectionsPage() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
+          ) : (
+            <Badge variant="outline" className="text-[11px] h-9 px-3 flex items-center">
+              Read-only view
+            </Badge>
+          )}
         </div>
       </div>
 
@@ -375,9 +333,11 @@ export default function MCPConnectionsPage() {
           <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Live Tools Discovered</p>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-              {tools.length > 0 ? tools.length : 16}
+              {tools.length}
             </span>
-            <span className="text-xs text-emerald-600 font-medium">Ready in Chat</span>
+            <span className={`text-xs font-medium ${tools.length > 0 ? "text-emerald-600" : "text-muted-foreground"}`}>
+              {isLoadingTools ? "Loading..." : tools.length > 0 ? "Ready in Chat" : "None connected"}
+            </span>
           </div>
         </Card>
 
@@ -452,6 +412,7 @@ export default function MCPConnectionsPage() {
 
                       <Switch
                         checked={server.enabled}
+                        disabled={!canEdit}
                         onCheckedChange={(checked) =>
                           toggleMutation.mutate({ name: server.name, enabled: checked })
                         }
@@ -472,7 +433,7 @@ export default function MCPConnectionsPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={isTesting || !server.enabled}
+                        disabled={!canEdit || isTesting || !server.enabled}
                         onClick={() => handleTestServer(server.name)}
                         className="h-7 px-2.5 text-[11px] gap-1"
                       >
@@ -526,7 +487,7 @@ export default function MCPConnectionsPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={testingServer === server.name || !server.enabled}
+                        disabled={!canEdit || testingServer === server.name || !server.enabled}
                         onClick={() => handleTestServer(server.name)}
                         className="h-7 px-2.5 text-[11px] gap-1"
                       >
@@ -540,6 +501,7 @@ export default function MCPConnectionsPage() {
 
                       <Switch
                         checked={server.enabled}
+                        disabled={!canEdit}
                         onCheckedChange={(checked) =>
                           toggleMutation.mutate({ name: server.name, enabled: checked })
                         }
@@ -568,22 +530,26 @@ export default function MCPConnectionsPage() {
                   <button
                     key={tool.id}
                     onClick={() => {
-                      setPlaygroundTool(tool.id);
-                      setPlaygroundArgs(JSON.stringify({ query: "research query" }, null, 2));
+                      setSelectedPlaygroundTool(tool);
+                      setPlaygroundResult(null);
+                      const defaults = tool.name === "retrieve_context"
+                        ? { questions: ["What is the summary?"], k: 5 }
+                        : { query: "research query" };
+                      setPlaygroundArgs(JSON.stringify(defaults, null, 2));
                     }}
                     className={`w-full text-left p-2 rounded-lg text-xs transition-all flex flex-col gap-0.5 ${
-                      playgroundTool === tool.id
+                      selectedPlaygroundTool?.id === tool.id
                         ? "bg-blue-600 text-white font-medium shadow-xs"
                         : "hover:bg-accent/60 text-foreground"
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-mono font-semibold truncate">{tool.name}</span>
-                      <span className={`text-[9px] uppercase px-1 rounded ${playgroundTool === tool.id ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"}`}>
+                      <span className={`text-[9px] uppercase px-1 rounded ${selectedPlaygroundTool?.id === tool.id ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"}`}>
                         {tool.server}
                       </span>
                     </div>
-                    <span className={`text-[10px] line-clamp-1 ${playgroundTool === tool.id ? "text-white/80" : "text-muted-foreground"}`}>
+                    <span className={`text-[10px] line-clamp-1 ${selectedPlaygroundTool?.id === tool.id ? "text-white/80" : "text-muted-foreground"}`}>
                       {tool.description}
                     </span>
                   </button>
@@ -599,9 +565,9 @@ export default function MCPConnectionsPage() {
                     <Terminal className="h-4 w-4 text-blue-600" />
                     MCP Tool Live Test Runner
                   </CardTitle>
-                  {playgroundTool && (
+                  {selectedPlaygroundTool && (
                     <Badge className="bg-purple-600 text-white font-mono text-[10px]">
-                      {playgroundTool}
+                      {selectedPlaygroundTool.server}/{selectedPlaygroundTool.name}
                     </Badge>
                   )}
                 </div>
@@ -615,39 +581,58 @@ export default function MCPConnectionsPage() {
                     value={playgroundArgs}
                     onChange={(e) => setPlaygroundArgs(e.target.value)}
                     className="w-full rounded-lg border border-border/80 bg-muted/40 p-2.5 font-mono text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    placeholder='{ "query": "example" }'
+                    placeholder='{ "questions": ["example"], "k": 5 }'
                   />
                 </div>
 
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] text-muted-foreground">
+                    {!canEdit
+                      ? "Admin access is required to invoke tools directly."
+                      : !selectedPlaygroundTool
+                      ? "Select a tool on the left to execute it."
+                      : "Executes the live MCP tool on the connected server."}
+                  </p>
                   <Button
                     size="sm"
-                    disabled={isRunningPlayground}
+                    disabled={isRunningPlayground || !canEdit || !selectedPlaygroundTool}
                     onClick={async () => {
+                      if (!selectedPlaygroundTool) return;
                       setIsRunningPlayground(true);
                       setPlaygroundResult(null);
                       try {
-                        let parsed: any = {};
+                        let parsed: Record<string, unknown> = {};
                         try {
-                          parsed = JSON.parse(playgroundArgs);
-                        } catch {
-                          throw new Error("Invalid JSON input");
+                          const value = JSON.parse(playgroundArgs);
+                          if (!value || typeof value !== "object" || Array.isArray(value)) {
+                            throw new Error("JSON arguments must be an object");
+                          }
+                          parsed = value;
+                        } catch (parseErr: any) {
+                          throw new Error(parseErr?.message || "Invalid JSON input");
                         }
-                        const res = await fetch("/api/admin/router-test", {
+                        const res = await fetch("/api/mcp/call", {
                           method: "POST",
                           headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ query: parsed.query || "Test query" }),
+                          body: JSON.stringify({
+                            serverName: selectedPlaygroundTool.server,
+                            toolName: selectedPlaygroundTool.name,
+                            args: parsed,
+                          }),
                         });
-                        const data = await res.json();
+                        const data = await res.json().catch(() => ({}));
                         setPlaygroundResult(data);
-                        toast.success("Execution test completed");
+                        if (!res.ok || !data.success) {
+                          throw new Error(data.error || `Execution failed (${res.status})`);
+                        }
+                        toast.success(`Executed ${selectedPlaygroundTool.name} (${data.latencyMs ?? 0}ms)`);
                       } catch (err: any) {
                         toast.error(err.message || "Execution error");
                       } finally {
                         setIsRunningPlayground(false);
                       }
                     }}
-                    className="h-8 px-4 text-xs bg-blue-600 hover:bg-blue-700 text-white font-medium gap-1.5"
+                    className="h-8 px-4 text-xs bg-blue-600 hover:bg-blue-700 text-white font-medium gap-1.5 shrink-0"
                   >
                     {isRunningPlayground ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
                     <span>Run Tool Test</span>

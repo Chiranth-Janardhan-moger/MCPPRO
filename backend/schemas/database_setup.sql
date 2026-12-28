@@ -21,3 +21,6 @@ CREATE TABLE IF NOT EXISTS mcppro_requests (
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_timestamp ON mcppro_requests(timestamp);
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_success ON mcppro_requests(success);
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_vector_store ON mcppro_requests(vector_store);
+
+ALTER TABLE mcppro_requests ENABLE ROW LEVEL SECURITY;
+

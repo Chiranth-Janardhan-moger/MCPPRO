@@ -5,7 +5,8 @@ import supabaseAdmin from '@/lib/supabase/admin';
 import { getTavilyClient } from '@/lib/tavily/client';
 import { getEffectiveTavilyKey, getSystemSettings } from '@/lib/services/admin-settings';
 import { generateText } from 'ai';
-import { google } from '@ai-sdk/google';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { validateRemoteHttpUrl } from '@/lib/security/remote-url';
 
 function createTool<T extends { name: string; description: string; parameters: any; execute: (args: any) => Promise<any> }>(def: T): T {
   return def;
@@ -233,8 +234,20 @@ export const generateImageTool = createTool({
   }) as any,
   execute: async (args: any) => {
     try {
+      const reqContext = getRequestContext();
+      const settings = await getSystemSettings();
+      const apiKey =
+        reqContext?.customApiKeys?.google ||
+        settings.api_keys?.google ||
+        settings.api_keys?.gemini ||
+        process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+        process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        return { error: 'Image generation requires a configured Google Gemini API key.' };
+      }
+      const googleClient = createGoogleGenerativeAI({ apiKey });
       const result = await generateText({
-        model: google('gemini-2.0-flash-preview-image-generation'),
+        model: googleClient('gemini-2.5-flash-image'),
         providerOptions: {
           google: { responseModalities: ['TEXT', 'IMAGE'] },
         },
@@ -307,8 +320,10 @@ export const stagehandRunTool = createTool({
       }
 
       const targetUrl = (typeof args === 'string' ? args : args?.url || '').trim();
-      if (!targetUrl || !targetUrl.startsWith('http')) {
-        return { success: false, error: 'A valid HTTP/HTTPS URL is required.' };
+      try {
+        validateRemoteHttpUrl(targetUrl);
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : 'Invalid URL' };
       }
 
       let sessionId = '';
@@ -477,35 +492,6 @@ export const stagehandRunTool = createTool({
           }
         } catch (hnErr: any) {
           console.warn("[Browserbase] HN fallback notice:", hnErr?.message);
-        }
-      }
-
-      // 5. Universal direct fetch fallback if pageContent is still empty
-      if (!pageContent.trim()) {
-        try {
-          const directRes = await fetch(targetUrl, {
-            headers: {
-              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-              "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-              "Accept-Language": "en-US,en;q=0.9",
-            },
-            signal: AbortSignal.timeout(10000),
-          });
-          if (directRes.ok) {
-            const html = await directRes.text();
-            pageTitle = pageTitle || html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim() || targetUrl;
-            const stripped = html
-              .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-              .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, "")
-              .replace(/<[^>]+>/g, " ")
-              .replace(/\s+/g, " ")
-              .trim();
-            if (stripped.length > 50) {
-              pageContent = stripped.slice(0, 8000);
-            }
-          }
-        } catch (directErr: any) {
-          console.warn("[Browserbase] Direct fetch fallback notice:", directErr?.message);
         }
       }
 

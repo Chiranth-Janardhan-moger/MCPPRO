@@ -1,0 +1,52 @@
+{
+  "benchmark": "scoped-retrieval-fixture-v1",
+  "measured_at_utc": "2026-11-28T11:26:22.115370+00:00",
+  "head": "d196e310067832210017bd15ce19164f45a08308",
+  "worktree_dirty": true,
+  "source_sha256": {
+    "backend/scripts/benchmark_scoped_retrieval.py": "8f2aee0170dffbb330bbd3137691999c648e3abcda20cb27da7dd7050ad83f71",
+    "backend/app/embedders/embedding_factory.py": "34aa2e478ef0483ddff1826ab261c4aa78e85eac4aa2083a7b4e16b0c19221dc",
+    "backend/app/services/vector_stores/inmemory_vector_store.py": "224eab70d602168bb263df8e2339bbd48c4cc5cb8ee977c7d689a4fbbd6fcd1b"
+  },
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+  "python": "3.13.2",
+  "langchain_core": "1.6.0",
+  "embedding": "MCPPRO deterministic feature hashing, 256 dimensions",
+  "cases": [
+    {
+      "chunks": 100,
+      "unique_queries": 3,
+      "samples_per_path": 60,
+      "paths": {
+        "postfilter": {
+          "median_ms": 1.432,
+          "p95_ms": 2.425,
+          "hits_at_5": 0
+        },
+        "prefilter": {
+          "median_ms": 0.419,
+          "p95_ms": 0.935,
+          "hits_at_5": 60
+        }
+      }
+    },
+    {
+      "chunks": 1000,
+      "unique_queries": 3,
+      "samples_per_path": 60,
+      "paths": {
+        "postfilter": {
+          "median_ms": 22.894,
+          "p95_ms": 32.338,
+          "hits_at_5": 0
+        },
+        "prefilter": {
+          "median_ms": 7.663,
+          "p95_ms": 14.043,
+          "hits_at_5": 60
+        }
+      }
+    }
+  ]
+}

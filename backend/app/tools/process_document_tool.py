@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from typing import Any, Dict
 
@@ -61,40 +62,24 @@ class ProcessDocumentTool(BaseTool):
                 return ToolResult(success=False, error="'document_url' is required")
 
             # Deterministic id so cached chunks and fresh processing agree.
-            document_id = str(uuid.uuid5(uuid.NAMESPACE_URL, document_url))
-
-            # Ensure processor uses the requested loader type
-            self.document_processor.file_processor.use_llm_pdf_loader = llm_friendly
+            identity = f"{document_url}::llm" if llm_friendly else document_url
+            document_id = str(uuid.uuid5(uuid.NAMESPACE_URL, identity))
 
             # Unified cache key format shared with the traditional pipeline:
             # "{url}::{variant}" where variant is std|llm.
-            cache_key = f"{document_url}::{'llm' if llm_friendly else 'std'}"
+            cache_key = f"v2:{settings.EMBEDDING_MODEL}:{document_url}::{'llm' if llm_friendly else 'std'}"
 
             # If requested, attempt to load existing cache for this URL (variant-sensitive)
-            cached_loaded = False
-            if (
-                use_cache
-                and settings.ENABLE_CACHING
-                and self.vector_store.supports_caching()
-                and self.vector_store.has_cache(cache_key)
-            ):
-                if self.vector_store.load_from_cache(cache_key):
-                    cached_loaded = True
-                    try:
-                        chunks_processed = (
-                            await self.vector_store.aget_document_count()
-                            if hasattr(self.vector_store, "aget_document_count")
-                            else self.vector_store.get_document_count()
-                        )
-                    except Exception:
-                        chunks_processed = -1
-                else:
-                    cached_loaded = False
+            cache_enabled = use_cache and settings.ENABLE_CACHING and self.vector_store.supports_caching()
+            chunks_processed = (await asyncio.to_thread(self.vector_store.load_from_cache, cache_key, document_id)
+                                if cache_enabled else 0)
+            cached_loaded = chunks_processed > 0
 
             if not cached_loaded:
                 processing_result = await self.document_processor.process_document_url(
                     document_url=document_url,
-                    document_id=document_id
+                    document_id=document_id,
+                    use_llm_pdf_loader=llm_friendly,
                 )
 
                 if not processing_result["success"]:
@@ -102,12 +87,8 @@ class ProcessDocumentTool(BaseTool):
 
                 chunks_processed = processing_result["chunks_processed"]
 
-                if (
-                    settings.ENABLE_CACHING
-                    and self.vector_store.supports_caching()
-                    and chunks_processed >= settings.CACHE_MIN_CHUNKS
-                ):
-                    self.vector_store.save_to_cache(cache_key)
+                if cache_enabled and chunks_processed >= settings.CACHE_MIN_CHUNKS:
+                    await asyncio.to_thread(self.vector_store.save_to_cache, cache_key, document_id)
 
             return ToolResult(
                 success=True,

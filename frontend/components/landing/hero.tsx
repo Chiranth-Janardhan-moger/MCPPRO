@@ -97,7 +97,7 @@ export function Hero() {
             </Badge>
             <Badge variant="secondary" className="gap-1 py-1 px-2.5 font-normal">
               <Sparkles className="h-3 w-3 text-blue-500" />
-              Google Gemini 2.0
+              Google Gemini 3.6 Flash
             </Badge>
             <Badge variant="secondary" className="gap-1 py-1 px-2.5 font-normal">
               <Zap className="h-3 w-3 text-purple-500" />

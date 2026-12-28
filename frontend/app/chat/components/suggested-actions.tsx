@@ -2,18 +2,13 @@
 
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import { Message } from "ai";
-import { memo } from "react";
-import { saveMessages } from "../actions";
 interface SuggestedActionsProps {
-  chatId: string;
-  append: (message: Message) => Promise<string | null | undefined>;
-  handleSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
+  sendPrompt: (prompt: string) => void;
+  disabled: boolean;
 }
-function PureSuggestedActions({
-  chatId,
-  append,
-  handleSubmit,
+export function SuggestedActions({
+  sendPrompt,
+  disabled,
 }: SuggestedActionsProps) {
   const suggestedActions = [
     {
@@ -61,15 +56,9 @@ function PureSuggestedActions({
         >
           <Button
             variant="ghost"
-            onClick={async () => {
-              const userMessage: Message = {
-                id: crypto.randomUUID(),
-                role: 'user',
-                content: suggestedAction.action,
-              };
-              await saveMessages([userMessage], chatId);
-              await append(userMessage);
-            }}
+            type="button"
+            disabled={disabled}
+            onClick={() => sendPrompt(suggestedAction.action)}
             className="text-left border rounded-xl px-4 py-3.5 text-sm gap-1 sm:flex-col w-full h-auto justify-start items-start sm:items-stretch"
           >
             <span className="font-medium truncate">{suggestedAction.title}</span>
@@ -82,4 +71,3 @@ function PureSuggestedActions({
     </div>
   );
 }
-export const SuggestedActions = memo(PureSuggestedActions, () => true);

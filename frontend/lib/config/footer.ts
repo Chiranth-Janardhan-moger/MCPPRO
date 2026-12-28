@@ -27,8 +27,8 @@ export const footerConfig: FooterConfig = {
       title: "Platform",
       links: [
         { href: "/chat", label: "Chat Studio" },
-        { href: "/api/models", label: "Model Catalog" },
-        { href: "#", label: "MCP Tools" }
+        { href: "/mcp", label: "MCP Hub" },
+        { href: "/about", label: "About" }
       ]
     },
     {
@@ -36,26 +36,24 @@ export const footerConfig: FooterConfig = {
       links: [
         { href: "/chat", label: "Anthropic Claude 3.7" },
         { href: "/chat", label: "OpenAI GPT-4o & o3" },
-        { href: "/chat", label: "Google Gemini 2.0" },
-        { href: "/chat", label: "DeepSeek R1 / V3" }
+        { href: "/chat", label: "Google Gemini 3.6 Flash" },
+        { href: "/chat", label: "Groq LPU (Llama 3.3)" }
       ]
     },
     {
       title: "Architecture",
       links: [
-        { href: "#", label: "Model Context Protocol" },
-        { href: "#", label: "Semantic Vector RAG" },
-        { href: "#", label: "Agentic Streaming" },
-        { href: "#", label: "BYOK Vault" }
+        { href: "/#features", label: "Platform Features" },
+        { href: "/#architecture", label: "System Flow" },
+        { href: "/about", label: "Semantic Vector RAG" },
+        { href: "/mcp", label: "Model Context Protocol" }
       ]
     },
     {
-      title: "Legal & Open Source",
+      title: "Open Source",
       links: [
         { href: "https://github.com/Chiranth-Janardhan-moger/MCPPRO", label: "GitHub Repository" },
-        { href: "#", label: "Privacy Policy" },
-        { href: "#", label: "Terms of Service" },
-        { href: "#", label: "Documentation" }
+        { href: "https://github.com/Chiranth-Janardhan-moger/MCPPRO#readme", label: "Documentation" }
       ]
     }
   ],

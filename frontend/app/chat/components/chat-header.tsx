@@ -30,7 +30,7 @@ function PureChatHeader({ chatId, messages = [] }: ChatHeaderProps) {
     const checkStatus = async () => {
       try {
         const res = await fetch("/api/rag/status", {
-          signal: AbortSignal.timeout(4000),
+          signal: AbortSignal.timeout(6000),
         });
         if (isMounted) {
           setBackendStatus(res.ok ? "online" : "offline");

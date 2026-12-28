@@ -3,7 +3,8 @@ import asyncio
 import logging
 from typing import List, Dict, Any
 
-from app.tools.registry import tool_registry
+from app.tools.base import ToolResult
+from app.tools.registry import ToolRegistry, tool_registry
 from app.providers.factory import LLMProviderFactory
 from app.providers.tool_calling import content_to_text
 from app.config.settings import settings
@@ -14,7 +15,8 @@ logger = logging.getLogger(__name__)
 
 
 class WorkerMCPPro:
-    def __init__(self, llm_provider=None):
+    def __init__(self, llm_provider=None, *, registry: ToolRegistry = tool_registry):
+        self.registry = registry
         if llm_provider is not None:
             self.llm_provider = llm_provider
         else:
@@ -53,6 +55,16 @@ class WorkerMCPPro:
         except Exception:
             return draft_answer.strip()
 
+    async def _execute_tool(self, name, arguments, allowed_names, k, document_id):
+        if name not in allowed_names:
+            return ToolResult(success=False, error="Tool is not available to this worker")
+        if name == "retrieve_context":
+            queries = arguments.get("questions")
+            requested_k = arguments.get("k")
+            bounded_k = min(k, requested_k) if type(requested_k) is int and requested_k > 0 else k
+            return await self.registry.execute_tool(name, questions=queries, k=bounded_k, document_id=document_id)
+        return await self.registry.execute_tool(name, url=arguments.get("url"))
+
     async def answer_question(
         self,
         question: str,
@@ -70,7 +82,8 @@ class WorkerMCPPro:
             {"role": "user", "content": question},
         ]
 
-        available_tools = [t for t in tool_registry.get_tools_for_llm() if t["name"] in ("retrieve_context", "url_request")]
+        available_tools = [t for t in self.registry.get_tools_for_llm() if t["name"] in ("retrieve_context", "url_request")]
+        allowed_names = {tool["name"] for tool in available_tools}
 
         tool_call_log: List[Dict[str, Any]] = []
 
@@ -111,15 +124,9 @@ class WorkerMCPPro:
                     tool_name = tc.function.name
                     tool_args = self._safe_json_loads(tc.function.arguments)
 
-                    if tool_name == "retrieve_context":
-                        tool_args.setdefault("k", k)
-                        if document_id:
-                            # Server-side scoping: the LLM never supplies this.
-                            tool_args["document_id"] = document_id
-
-                    logger.debug("Preparing tool '%s' with args: %s", tool_name, tool_args)
+                    logger.debug("Preparing tool '%s'", tool_name)
                     
-                    task = tool_registry.execute_tool(tool_name, **tool_args)
+                    task = self._execute_tool(tool_name, tool_args, allowed_names, k, document_id)
                     tool_tasks.append(task)
                     tool_call_ids.append(tc.id)
                 

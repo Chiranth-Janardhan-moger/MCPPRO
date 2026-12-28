@@ -1,0 +1,457 @@
+{
+  "scope": "Synthetic two-evidence, 24-tenant pilot",
+  "provider": null,
+  "model": null,
+  "measured_at_utc": "2026-11-28T18:23:06.902116+00:00",
+  "max_model_requests": 32,
+  "source_sha256": {
+    "scripts/benchmark_tenant_answers.py": "4ae893e33319923b25b8393bf7e181d246fb112cda869a50917933b3b237aa6c",
+    "scripts/benchmark_tenant_retrieval.py": "82d6eb5babd8e991c95b185cfb851c4bd8ef6f7e979d07c4e17b8589e5ad569c",
+    "scripts/benchmark_scoped_retrieval.py": "8f2aee0170dffbb330bbd3137691999c648e3abcda20cb27da7dd7050ad83f71",
+    "app/services/vector_stores/inmemory_vector_store.py": "224eab70d602168bb263df8e2339bbd48c4cc5cb8ee977c7d689a4fbbd6fcd1b",
+    "app/embedders/embedding_factory.py": "34aa2e478ef0483ddff1826ab261c4aa78e85eac4aa2083a7b4e16b0c19221dc",
+    "app/providers/openrouter_provider.py": "b3535cd344d587cc8d6afe6e9a631dbf3e72893ac9ddac5ffd1df1d8e185fb7d"
+  },
+  "results": [
+    {
+      "tenant": 0,
+      "question": "What are the current approved reference code and escalation code for travel reimbursement?",
+      "expected": "FE19EF585A0E | 1D5F6082683B",
+      "required_ids": [
+        "R00-00-00",
+        "R00-00-01"
+      ],
+      "routes": [
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "R00-00-00",
+            "R00-00-01",
+            "R00-01-01",
+            "R00-01-00",
+            "R00-02-00"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 2.001,
+          "model": null
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "R00-00-00",
+            "R00-01-01"
+          ],
+          "evidence_complete": false,
+          "retrieval_ms": 5.757,
+          "model": null
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "R00-00-00",
+            "R00-00-01",
+            "R00-01-01",
+            "R00-01-00"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 6.785,
+          "model": null
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "R00-00-00",
+            "R00-00-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 0.001,
+          "model": null
+        }
+      ]
+    },
+    {
+      "tenant": 1,
+      "question": "What are the current approved reference code and escalation code for handing back company devices?",
+      "expected": "E01661FA2945 | 19782E49F3E9",
+      "required_ids": [
+        "R01-01-00",
+        "R01-01-01"
+      ],
+      "routes": [
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "R01-01-00"
+          ],
+          "evidence_complete": false,
+          "retrieval_ms": 5.606,
+          "model": null
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "R01-01-00",
+            "R01-01-01",
+            "R01-01-03",
+            "R01-01-02"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 6.646,
+          "model": null
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "R01-01-00",
+            "R01-01-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 0.001,
+          "model": null
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "R01-01-00",
+            "R01-01-01",
+            "R01-01-02",
+            "R01-01-03",
+            "R01-02-00"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 2.36,
+          "model": null
+        }
+      ]
+    },
+    {
+      "tenant": 2,
+      "question": "What are the current approved reference code and escalation code for office access?",
+      "expected": "B9BF7FBB0822 | 3DE6A08250C6",
+      "required_ids": [
+        "R02-02-00",
+        "R02-02-01"
+      ],
+      "routes": [
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "R02-02-01",
+            "R02-02-00",
+            "R02-01-00",
+            "R02-01-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 6.456,
+          "model": null
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "R02-02-00",
+            "R02-02-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 0.001,
+          "model": null
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "R02-02-01",
+            "R02-02-00",
+            "R02-01-00",
+            "R02-01-01",
+            "R02-06-00"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 1.867,
+          "model": null
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [],
+          "evidence_complete": false,
+          "retrieval_ms": 5.956,
+          "model": null
+        }
+      ]
+    },
+    {
+      "tenant": 3,
+      "question": "What are the current approved reference code and escalation code for working from home?",
+      "expected": "53C33A45E214 | BE6D506E755F",
+      "required_ids": [
+        "R03-03-00",
+        "R03-03-01"
+      ],
+      "routes": [
+        {
+          "method": "oracle",
+          "context_ids": [
+            "R03-03-00",
+            "R03-03-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 0.002,
+          "model": null
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "R03-03-00",
+            "R03-03-01",
+            "R03-01-00",
+            "R03-01-01",
+            "R03-02-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 2.057,
+          "model": null
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [],
+          "evidence_complete": false,
+          "retrieval_ms": 6.086,
+          "model": null
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "R03-03-00",
+            "R03-03-01",
+            "R03-01-00",
+            "R03-01-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 6.847,
+          "model": null
+        }
+      ]
+    },
+    {
+      "tenant": 0,
+      "question": "What are the current approved reference code and escalation code for supplier approval?",
+      "expected": "1218F00FE1AC | AC67585D41F5",
+      "required_ids": [
+        "R00-04-00",
+        "R00-04-01"
+      ],
+      "routes": [
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "R00-04-00",
+            "R00-04-01",
+            "R00-01-01",
+            "R00-01-00",
+            "R00-02-00"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 1.88,
+          "model": null
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "R00-01-01",
+            "R00-01-00"
+          ],
+          "evidence_complete": false,
+          "retrieval_ms": 5.715,
+          "model": null
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "R00-04-00",
+            "R00-04-01",
+            "R00-01-01",
+            "R00-01-00"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 6.564,
+          "model": null
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "R00-04-00",
+            "R00-04-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 0.001,
+          "model": null
+        }
+      ]
+    },
+    {
+      "tenant": 1,
+      "question": "What are the current approved reference code and escalation code for keeping archived records?",
+      "expected": "52F11366BA92 | DD3565D5B844",
+      "required_ids": [
+        "R01-05-00",
+        "R01-05-01"
+      ],
+      "routes": [
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "R01-01-00"
+          ],
+          "evidence_complete": false,
+          "retrieval_ms": 16.781,
+          "model": null
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "R01-05-00",
+            "R01-05-01",
+            "R01-01-00",
+            "R01-01-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 16.453,
+          "model": null
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "R01-05-00",
+            "R01-05-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 0.001,
+          "model": null
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "R01-05-00",
+            "R01-05-01",
+            "R01-01-00",
+            "R01-01-01",
+            "R01-02-00"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 3.437,
+          "model": null
+        }
+      ]
+    },
+    {
+      "tenant": 2,
+      "question": "What are the current approved reference code and escalation code for incident escalation?",
+      "expected": "C1A407755B67 | E22D974A4FAC",
+      "required_ids": [
+        "R02-06-00",
+        "R02-06-01"
+      ],
+      "routes": [
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "R02-06-00",
+            "R02-01-00",
+            "R02-06-01",
+            "R02-00-00",
+            "R02-02-00"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 11.217,
+          "model": null
+        },
+        {
+          "method": "oracle",
+          "context_ids": [
+            "R02-06-00",
+            "R02-06-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 0.001,
+          "model": null
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "R02-06-00",
+            "R02-01-00",
+            "R02-06-01",
+            "R02-02-00",
+            "R02-00-00"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 1.975,
+          "model": null
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "R02-01-00"
+          ],
+          "evidence_complete": false,
+          "retrieval_ms": 7.268,
+          "model": null
+        }
+      ]
+    },
+    {
+      "tenant": 3,
+      "question": "What are the current approved reference code and escalation code for budget for professional courses?",
+      "expected": "B57F321D36C5 | 9237F2F3130E",
+      "required_ids": [
+        "R03-07-00",
+        "R03-07-01"
+      ],
+      "routes": [
+        {
+          "method": "oracle",
+          "context_ids": [
+            "R03-07-00",
+            "R03-07-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 0.004,
+          "model": null
+        },
+        {
+          "method": "prefilter",
+          "context_ids": [
+            "R03-07-00",
+            "R03-07-01",
+            "R03-01-00",
+            "R03-01-01",
+            "R03-04-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 1.811,
+          "model": null
+        },
+        {
+          "method": "postfilter_20",
+          "context_ids": [
+            "R03-07-00"
+          ],
+          "evidence_complete": false,
+          "retrieval_ms": 5.741,
+          "model": null
+        },
+        {
+          "method": "postfilter_100",
+          "context_ids": [
+            "R03-07-00",
+            "R03-07-01",
+            "R03-01-00",
+            "R03-01-01",
+            "R03-04-01"
+          ],
+          "evidence_complete": true,
+          "retrieval_ms": 6.674,
+          "model": null
+        }
+      ]
+    }
+  ]
+}

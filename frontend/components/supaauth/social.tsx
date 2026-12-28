@@ -12,7 +12,7 @@ export default function Social({ redirectTo }: { redirectTo: string }) {
       provider,
       options: {
         redirectTo:
-          window.location.origin + `/auth/callback?next=` + redirectTo,
+          window.location.origin + `/auth/callback?${new URLSearchParams({ next: redirectTo })}`,
       },
     });
   };

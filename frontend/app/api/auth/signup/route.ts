@@ -1,58 +1,43 @@
-import SupaAuthVerifyEmail from "@/emails";
-import supabaseAdmin from "@/lib/supabase/admin";
-import { Resend } from "resend";
+import { inputErrorResponse, readJsonBody } from '@/lib/api/input';
+import { signupSchema } from '@/lib/api/schemas';
+import { safeAuthRedirect } from '@/lib/auth/redirect';
+import { createSupabaseServer } from '@/lib/supabase/server';
+
+const MAX_SIGNUP_BODY_BYTES = 4 * 1024;
 
 export async function POST(request: Request) {
+  let input;
   try {
-    const data = await request.json();
-    if (!data?.email || !data?.password) {
-      return Response.json(
-        { error: { message: "Email and password are required." } },
-        { status: 400 }
-      );
-    }
+    input = signupSchema.parse(await readJsonBody(request, MAX_SIGNUP_BODY_BYTES));
+  } catch (error) {
+    return inputErrorResponse(error);
+  }
 
-    const supabase = supabaseAdmin();
-
-    // If Resend API key and domain are provided, use OTP email verification
-    if (process.env.RESEND_API_KEY && process.env.RESEND_DOMAIN) {
-      const res = await supabase.auth.admin.generateLink({
-        type: "signup",
-        email: data.email,
-        password: data.password,
-      });
-
-      if (res.data.properties?.email_otp) {
-        const resend = new Resend(process.env.RESEND_API_KEY);
-        const resendRes = await resend.emails.send({
-          from: `MCPPro <onboarding@${process.env.RESEND_DOMAIN}>`,
-          to: [data.email],
-          subject: "MCPPro - Verify Email",
-          react: SupaAuthVerifyEmail({
-            verificationCode: res.data.properties?.email_otp,
-          }),
-        });
-        return Response.json(resendRes);
-      }
-    }
-
-    // Direct registration with automatic email confirmation
-    const { data: userData, error: createError } = await supabase.auth.admin.createUser({
-      email: data.email,
-      password: data.password,
-      email_confirm: true,
-    });
-
-    if (createError) {
-      return Response.json({ error: createError }, { status: 400 });
-    }
-
-    return Response.json({ data: userData, directLogin: true });
-  } catch (error: any) {
-    console.error("[api/auth/signup] error:", error);
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) {
     return Response.json(
-      { error: { message: error?.message || "Registration failed. Please try again." } },
-      { status: 500 }
+      { error: { message: 'Registration is not configured.' } },
+      { status: 503 },
     );
   }
+
+  const supabase = await createSupabaseServer();
+  const callback = new URL('/auth/callback', request.url);
+  callback.searchParams.set('next', safeAuthRedirect(input.next));
+  const { data, error } = await supabase.auth.signUp({
+    email: input.email,
+    password: input.password,
+    options: { emailRedirectTo: callback.href },
+  });
+
+  if (error) {
+    const status = error.status && error.status >= 400 && error.status < 500 ? error.status : 400;
+    return Response.json(
+      { error: { message: error.message || 'Registration failed.' } },
+      { status },
+    );
+  }
+
+  return Response.json({ success: true, signedIn: Boolean(data.session) });
 }

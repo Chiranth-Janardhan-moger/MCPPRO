@@ -1,0 +1,234 @@
+{
+  "mode": "openrouter_model",
+  "model": "openai/gpt-4.1-mini",
+  "measured_at_utc": "2026-11-28T18:18:15.173209+00:00",
+  "source_sha256": {
+    "scripts/benchmark_paired_rag.py": "19d8e08c3c8ab50e8e9ef09714bac36296e0c7c73e658916949451d9404301bb",
+    "app/services/agents/worker_mcppro_agent.py": "95b74efcfc10b7c3bfd109cbbf2870097233c25c67bae46442802ceecbe51050",
+    "app/services/retrievers/retrieval_service.py": "639d600dd915a1c131e5cf76adddeeb1edc6bc28e88859583f92c26ddcae37b8",
+    "app/tools/retrieve_context_tool.py": "92ec44811f868b0fe6282afd59521c133c0103d4ac0c9352377c15afd10a986a",
+    "app/tools/registry.py": "ad3fa4dc511fc9bdc5c41eddf028999692a5d86f77ad2aef1bfb0f19b7b833f2",
+    "app/providers/lmstudio_provider.py": "806fbc91c5b416edc67d3b8432345ee7824fcc40d573057a852404e08c4af1a5",
+    "app/providers/openrouter_provider.py": "b3535cd344d587cc8d6afe6e9a631dbf3e72893ac9ddac5ffd1df1d8e185fb7d",
+    "app/providers/tool_calling.py": "9c1ef07f887126bc07e00b66daec4034a747ebc33b63d74e494d666df10377ad",
+    "app/prompts/worker_agent_prompt.py": "ddacb6add2af90951dbfc33d0f91053e5733489d95391583c366ea8f58a20001",
+    "app/prompts/traditional_rag_prompt.py": "2249275c9dc400e8e26fad227bf3d06e52fa039ff32eca92b386b46fba1c371b",
+    "app/prompts/context_summary_prompt.py": "a855cba455e6e8f98e9d7d50292b893d445513e687975edebb8a327d59a1f6a2",
+    "app/prompts/output_parser_prompt.py": "2bdf3f7a46575d899078b1c4208c059cabffc080248b1338d9e02903ff088c49",
+    "app/services/vector_stores/inmemory_vector_store.py": "224eab70d602168bb263df8e2339bbd48c4cc5cb8ee977c7d689a4fbbd6fcd1b",
+    "app/embedders/embedding_factory.py": "34aa2e478ef0483ddff1826ab261c4aa78e85eac4aa2083a7b4e16b0c19221dc"
+  },
+  "k": 2,
+  "max_agent_iterations": 5,
+  "max_calls_per_route": 10,
+  "max_output_tokens_per_call": 256,
+  "results": [
+    {
+      "case": "lookup-code",
+      "question": "What is the copper checklist code? Return only the code.",
+      "expected": "COP-401",
+      "order": [
+        "single_pass",
+        "agentic"
+      ],
+      "routes": {
+        "single_pass": {
+          "answer": "COP-401",
+          "error": null,
+          "exact_match": true,
+          "milliseconds": 2343.439,
+          "model_calls": [
+            {
+              "stage": "single_pass_answer",
+              "milliseconds": 2340.121,
+              "input_tokens": 1230,
+              "output_tokens": 4,
+              "failed": false
+            }
+          ],
+          "tools": []
+        },
+        "agentic": {
+          "answer": "COP-401",
+          "error": null,
+          "exact_match": true,
+          "milliseconds": 4802.752,
+          "model_calls": [
+            {
+              "stage": "agent_turn",
+              "milliseconds": 1417.859,
+              "input_tokens": 811,
+              "output_tokens": 19,
+              "failed": false
+            },
+            {
+              "stage": "retrieval_summary",
+              "milliseconds": 927.091,
+              "input_tokens": 224,
+              "output_tokens": 10,
+              "failed": false
+            },
+            {
+              "stage": "agent_turn",
+              "milliseconds": 1432.274,
+              "input_tokens": 922,
+              "output_tokens": 5,
+              "failed": false
+            },
+            {
+              "stage": "answer_formatting",
+              "milliseconds": 1024.04,
+              "input_tokens": 305,
+              "output_tokens": 4,
+              "failed": false
+            }
+          ],
+          "tools": [
+            {
+              "name": "retrieve_context",
+              "success": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case": "linked-code",
+      "question": "What is the paging code of the amber handover team? Return only the code.",
+      "expected": "DEL-572",
+      "order": [
+        "agentic",
+        "single_pass"
+      ],
+      "routes": {
+        "agentic": {
+          "answer": "DEL-572",
+          "error": null,
+          "exact_match": true,
+          "milliseconds": 4240.52,
+          "model_calls": [
+            {
+              "stage": "agent_turn",
+              "milliseconds": 1161.36,
+              "input_tokens": 816,
+              "output_tokens": 21,
+              "failed": false
+            },
+            {
+              "stage": "retrieval_summary",
+              "milliseconds": 1031.397,
+              "input_tokens": 221,
+              "output_tokens": 19,
+              "failed": false
+            },
+            {
+              "stage": "agent_turn",
+              "milliseconds": 1092.513,
+              "input_tokens": 934,
+              "output_tokens": 5,
+              "failed": false
+            },
+            {
+              "stage": "answer_formatting",
+              "milliseconds": 953.273,
+              "input_tokens": 310,
+              "output_tokens": 4,
+              "failed": false
+            }
+          ],
+          "tools": [
+            {
+              "name": "retrieve_context",
+              "success": true
+            }
+          ]
+        },
+        "single_pass": {
+          "answer": "DEL-572",
+          "error": null,
+          "exact_match": true,
+          "milliseconds": 984.02,
+          "model_calls": [
+            {
+              "stage": "single_pass_answer",
+              "milliseconds": 983.461,
+              "input_tokens": 1230,
+              "output_tokens": 4,
+              "failed": false
+            }
+          ],
+          "tools": []
+        }
+      }
+    },
+    {
+      "case": "lookup-seal",
+      "question": "What is the north dock seal? Return only the code.",
+      "expected": "NDS-204",
+      "order": [
+        "single_pass",
+        "agentic"
+      ],
+      "routes": {
+        "single_pass": {
+          "answer": "NDS-204",
+          "error": null,
+          "exact_match": true,
+          "milliseconds": 998.765,
+          "model_calls": [
+            {
+              "stage": "single_pass_answer",
+              "milliseconds": 997.356,
+              "input_tokens": 1227,
+              "output_tokens": 5,
+              "failed": false
+            }
+          ],
+          "tools": []
+        },
+        "agentic": {
+          "answer": "NDS-204",
+          "error": null,
+          "exact_match": true,
+          "milliseconds": 4573.812,
+          "model_calls": [
+            {
+              "stage": "agent_turn",
+              "milliseconds": 1091.409,
+              "input_tokens": 811,
+              "output_tokens": 18,
+              "failed": false
+            },
+            {
+              "stage": "retrieval_summary",
+              "milliseconds": 1012.123,
+              "input_tokens": 220,
+              "output_tokens": 11,
+              "failed": false
+            },
+            {
+              "stage": "agent_turn",
+              "milliseconds": 1133.445,
+              "input_tokens": 919,
+              "output_tokens": 6,
+              "failed": false
+            },
+            {
+              "stage": "answer_formatting",
+              "milliseconds": 1334.909,
+              "input_tokens": 306,
+              "output_tokens": 5,
+              "failed": false
+            }
+          ],
+          "tools": [
+            {
+              "name": "retrieve_context",
+              "success": true
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -5,13 +5,12 @@ import SignUp from "./signup";
 import Social from "./social";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
+import { safeAuthRedirect } from "@/lib/auth/redirect";
 
 export default function Register() {
-  const queryString =
-    typeof window !== "undefined" ? window?.location.search : "";
-  const urlParams = new URLSearchParams(queryString);
+  const urlParams = useSearchParams();
 
-  const next = urlParams.get("next");
+  const next = safeAuthRedirect(urlParams.get("next"));
   const appName = process.env.NEXT_PUBLIC_APP_NAME || "MCPPro";
   const appIcon = process.env.NEXT_PUBLIC_APP_ICON || "/logo.svg";
 

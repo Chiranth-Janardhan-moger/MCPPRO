@@ -4,8 +4,15 @@ import { createGroq } from '@ai-sdk/groq';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { getSystemSettings, getEffectiveApiKey } from '@/lib/services/admin-settings';
+import { classifyFastPath, type RouteType } from './context-router-fast-path';
 
-export type RouteType = 'RAG' | 'ONLINE' | 'DIRECT';
+export type { RouteType } from './context-router-fast-path';
+
+const FAST_PATH_REASONS: Record<RouteType, string> = {
+  DIRECT: 'Conversational greeting or programming query.',
+  RAG: 'Explicit reference to document, file, or knowledge base.',
+  ONLINE: 'Explicit real-time web, news, or weather inquiry.',
+};
 
 export interface RouterDecision {
   route: RouteType;
@@ -43,13 +50,10 @@ You MUST return ONLY a strict JSON object with NO markdown formatting, NO backti
  */
 export async function classifyQueryContext(
   query: string,
-  recentMessages: { role: string; content: string }[] = [],
+  recentMessages: { role: string; content?: unknown }[] = [],
   customApiKey?: string
 ): Promise<RouterDecision> {
   const startTime = Date.now();
-  const settings = await getSystemSettings();
-  const routing = settings.routing;
-
   const cleanQuery = (query || '').trim();
   if (!cleanQuery) {
     return {
@@ -62,6 +66,9 @@ export async function classifyQueryContext(
       providerUsed: 'none',
     };
   }
+
+  const settings = await getSystemSettings();
+  const routing = settings.routing;
 
   // If routing is disabled, return direct immediately
   if (!routing.enabled) {
@@ -76,45 +83,12 @@ export async function classifyQueryContext(
     };
   }
 
-  // FAST-PATH HEURISTIC PRE-CLASSIFIER: Zero-latency (0ms) routing for obvious intents
-  const lowerQ = cleanQuery.toLowerCase();
-
-  // A. Common Conversational & Direct Coding Prompts -> DIRECT (<1ms)
-  const isDirectGreeting = /^(hi|hello|hey|greetings|good morning|good afternoon|good evening|howdy|yo|who are you|what can you do|thanks|thank you|ok|okay)\b[!?.]*$/i.test(lowerQ);
-  const isCodePrompt = /^(write|generate|create|debug|fix|explain|refactor)\s+(a|an|the|this)?\s*(python|typescript|javascript|react|next|sql|html|css|bash|function|class|code|script|component|algorithm|query)/i.test(lowerQ);
-  if (isDirectGreeting || isCodePrompt) {
+  const fastRoute = classifyFastPath(cleanQuery);
+  if (fastRoute) {
     return {
-      route: 'DIRECT',
-      confidence: 0.98,
-      reasoning: isDirectGreeting ? 'Standard conversational greeting.' : 'Direct code generation / programming query.',
-      refinedQuery: cleanQuery,
-      latencyMs: Date.now() - startTime,
-      modelUsed: 'heuristic-fast-path',
-      providerUsed: 'fast-path',
-    };
-  }
-
-  // B. Explicit Document / Knowledge Base Queries -> RAG (<1ms)
-  const isExplicitRAG = /\b(in the (pdf|file|document|manual|handbook)|according to (the|my) (file|document|pdf)|summarize (the|my) (document|pdf|file)|from the knowledge base|search (the|my) documents)\b/i.test(lowerQ);
-  if (isExplicitRAG) {
-    return {
-      route: 'RAG',
-      confidence: 0.95,
-      reasoning: 'Explicit reference to document, file, or knowledge base.',
-      refinedQuery: cleanQuery,
-      latencyMs: Date.now() - startTime,
-      modelUsed: 'heuristic-fast-path',
-      providerUsed: 'fast-path',
-    };
-  }
-
-  // C. Explicit Real-Time Web / Weather / News -> ONLINE (<1ms)
-  const isExplicitOnline = /\b(today'?s weather|weather (in|for|at)|current (stock price|temperature|price of)|latest news (about|on|in)|breaking news|today'?s headlines)\b/i.test(lowerQ);
-  if (isExplicitOnline) {
-    return {
-      route: 'ONLINE',
-      confidence: 0.95,
-      reasoning: 'Explicit real-time web, news, or weather inquiry.',
+      route: fastRoute,
+      confidence: fastRoute === 'DIRECT' ? 0.98 : 0.95,
+      reasoning: FAST_PATH_REASONS[fastRoute],
       refinedQuery: cleanQuery,
       latencyMs: Date.now() - startTime,
       modelUsed: 'heuristic-fast-path',
@@ -174,6 +148,7 @@ export async function classifyQueryContext(
     // Take last 2 messages for quick conversational context
     const contextSnippet = recentMessages
       .slice(-2)
+      .filter((m): m is { role: string; content: string } => typeof m.content === 'string')
       .map((m) => `${m.role.toUpperCase()}: ${m.content.slice(0, 200)}`)
       .join('\n');
 
@@ -183,18 +158,14 @@ ${contextSnippet ? `Recent Conversation Context:\n${contextSnippet}\n` : ''}User
 
 Decision JSON:`;
 
-    // Resilient generation with 10s timeout
-    const result = await Promise.race([
-      generateText({
-        model: languageModel,
-        prompt: promptText,
-        temperature: 0.0,
-        maxTokens: 150,
-      }),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Router timeout after 10s')), 10000)
-      ),
-    ]);
+    const result = await generateText({
+      model: languageModel,
+      prompt: promptText,
+      temperature: 0.0,
+      maxTokens: 150,
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(3_500),
+    });
 
     const latencyMs = Date.now() - startTime;
     let parsed: any = null;
@@ -220,7 +191,9 @@ Decision JSON:`;
         route,
         confidence: typeof parsed.confidence === 'number' ? Math.min(Math.max(parsed.confidence, 0.1), 1.0) : 0.9,
         reasoning: parsed.reasoning || `Classified as ${route}`,
-        refinedQuery: (parsed.refinedQuery || parsed.refined_query || cleanQuery || '').trim() || cleanQuery,
+        refinedQuery: [parsed.refinedQuery, parsed.refined_query]
+          .find((value): value is string => typeof value === 'string' && value.trim().length > 0)
+          ?.trim().slice(0, 1000) || cleanQuery,
         latencyMs,
         modelUsed: modelId,
         providerUsed: provider,

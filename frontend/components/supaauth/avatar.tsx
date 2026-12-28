@@ -12,7 +12,10 @@ interface AvatarProps {
 
 const Avatar = ({ className, size = "md" }: AvatarProps) => {
   const { data, isFetching } = useUser();
-  const imageUrl = data?.user_metadata?.avatar_url;
+  const avatarUrl = data?.user_metadata?.avatar_url;
+  const imageUrl = typeof avatarUrl === 'string' && URL.canParse(avatarUrl)
+    && ['https://avatars.githubusercontent.com', 'https://lh3.googleusercontent.com'].includes(new URL(avatarUrl).origin)
+    ? avatarUrl : null;
   const firstLetter = (data?.email?.[0] || data?.user_metadata?.display_name?.[0] || "U").toUpperCase();
 
   const sizeClasses = {

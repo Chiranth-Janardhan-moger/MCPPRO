@@ -36,6 +36,7 @@ interface ClientState {
   tools: Record<string, any>;
   initialized: boolean;
   initPromise: Promise<void> | null;
+  retryAfter: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -70,7 +71,7 @@ function defaultServerConfigs(): Record<string, MCPServerConfig> {
     },
     research: {
       name: 'research',
-      url: process.env.MCP_RESEARCH_URL || `${backendBase}/mcp`,
+      url: process.env.MCP_RESEARCH_URL || `${backendBase}/mcp/`,
       transport: 'http',
       enabled: Boolean(process.env.MCP_RESEARCH_URL),
       timeoutMs: 3_000,
@@ -105,7 +106,7 @@ function defaultServerConfigs(): Record<string, MCPServerConfig> {
     },
     rag: {
       name: 'rag',
-      url: process.env.MCP_RAG_URL || `${backendBase}/mcp`,
+      url: process.env.MCP_RAG_URL || `${backendBase}/mcp/`,
       transport: 'http',
       enabled: true,
       timeoutMs: 3_000,
@@ -213,10 +214,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
-function createMCPClientManager(): MCPClientManager {
+export function createMCPClientManager(): MCPClientManager {
   const clients: Map<string, ClientState> = new Map();
   let globalInitPromise: Promise<void> | null = null;
-  const serverConfigs = loadEnvOverride(defaultServerConfigs());
+  const serverConfigs = loadEnvOverride(Object.assign(Object.create(null), defaultServerConfigs()));
 
   function getClientState(serverName: string): ClientState {
     if (!clients.has(serverName)) {
@@ -225,6 +226,7 @@ function createMCPClientManager(): MCPClientManager {
         tools: {},
         initialized: false,
         initPromise: null,
+        retryAfter: 0,
       });
     }
     return clients.get(serverName)!;
@@ -237,6 +239,7 @@ function createMCPClientManager(): MCPClientManager {
     }
 
     const state = getClientState(serverName);
+    let closeConnection: (() => Promise<void>) | undefined;
 
     try {
       console.log(
@@ -251,7 +254,13 @@ function createMCPClientManager(): MCPClientManager {
         }
         const headers: Record<string, string> = {};
         const authToken = process.env.MCP_SERVER_AUTH_TOKEN || process.env.BACKEND_BEARER_TOKEN || process.env.BEARER_TOKEN;
-        if (authToken) {
+        const backend = (process.env.BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
+        const normalizeEndpoint = (raw: string) => {
+          const u = new URL(raw);
+          return `${u.origin}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+        };
+        const ragEndpoint = normalizeEndpoint(process.env.MCP_RAG_URL || `${backend}/mcp`);
+        if (authToken && serverName === 'rag' && normalizeEndpoint(config.url) === ragEndpoint) {
           headers['Authorization'] = `Bearer ${authToken.trim()}`;
         }
         transport = new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers } });
@@ -264,16 +273,18 @@ function createMCPClientManager(): MCPClientManager {
           args: config.args,
         };
         if (config.env) {
-          transportOptions.env = { ...process.env, ...config.env };
+          transportOptions.env = config.env;
         }
         transport = new StdioClientTransport(transportOptions);
       }
+      closeConnection = () => transport.close();
 
       const client = await withTimeout(
         experimental_createMCPClient({ transport }),
         config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         `MCP connect (${serverName})`
       );
+      closeConnection = () => client.close();
 
       const tools = await withTimeout(
         client.tools(),
@@ -281,15 +292,21 @@ function createMCPClientManager(): MCPClientManager {
         `MCP tool listing (${serverName})`
       );
 
+      if (clients.get(serverName) !== state) {
+        await closeConnection();
+        return;
+      }
       state.client = client;
       state.tools = tools;
       state.initialized = true;
       console.log(`[MCP] ${serverName} ready (${Object.keys(tools).length} tools)`);
     } catch (error) {
+      await closeConnection?.().catch(() => undefined);
       console.error(`[MCP] Failed to initialize ${serverName}:`, error);
       state.client = null;
       state.tools = {};
       state.initialized = false;
+      state.retryAfter = Date.now() + 10_000;
       // Never crash callers in build/CI; at runtime failures surface as
       // "server unavailable" through getAllTools() unless reconnect retries.
       if (isBuildPhase) {
@@ -308,6 +325,7 @@ function createMCPClientManager(): MCPClientManager {
     const state = getClientState(serverName);
 
     if (state.initialized && state.client) return state.client;
+    if (state.retryAfter > Date.now()) throw new Error('MCP server is temporarily unavailable');
 
     if (state.initPromise) {
       await state.initPromise;
@@ -320,10 +338,16 @@ function createMCPClientManager(): MCPClientManager {
       }
     }
 
-    if (!state.initialized || !state.client) {
+    if (clients.get(serverName) !== state || !state.initialized || !state.client) {
       throw new Error(`MCP server '${serverName}' is unavailable`);
     }
     return state.client;
+  }
+
+  function invalidateServer(serverName: string): Promise<void> {
+    const state = clients.get(serverName);
+    clients.delete(serverName);
+    return Promise.resolve().then(() => state?.client?.close()).catch(() => undefined);
   }
 
   return {
@@ -360,12 +384,6 @@ function createMCPClientManager(): MCPClientManager {
     },
 
     async getAllTools(): Promise<Record<string, any>> {
-      const now = Date.now();
-      // Cache aggregated tool schemas for 60s to avoid redundant network negotiation on every token stream
-      if ((this as any)._cachedAllTools && now - ((this as any)._lastToolsFetch || 0) < 60_000) {
-        return (this as any)._cachedAllTools;
-      }
-
       const allTools: Record<string, any> = {};
       const enabledServers = Object.keys(serverConfigs).filter(
         (name) => serverConfigs[name].enabled
@@ -373,22 +391,20 @@ function createMCPClientManager(): MCPClientManager {
 
       const toolResults = await Promise.allSettled(
         enabledServers.map(async (serverName) => {
+          const config = serverConfigs[serverName];
           const tools = await this.getTools(serverName);
-          return { serverName, tools };
+          return { serverName, tools, config };
         })
       );
 
       for (const res of toolResults) {
         if (res.status === 'fulfilled') {
+          if (serverConfigs[res.value.serverName] !== res.value.config) continue;
           for (const [toolName, toolDef] of Object.entries(res.value.tools)) {
             allTools[`${res.value.serverName}_${toolName}`] = toolDef;
           }
-        } else {
-          console.warn('[MCP] Server tools unavailable:', res.reason?.message || res.reason);
         }
       }
-      (this as any)._cachedAllTools = allTools;
-      (this as any)._lastToolsFetch = now;
       return allTools;
     },
 
@@ -403,10 +419,12 @@ function createMCPClientManager(): MCPClientManager {
 
     addServerConfig(config: MCPServerConfig): void {
       serverConfigs[config.name] = config;
+      void invalidateServer(config.name);
     },
 
     removeServerConfig(serverName: string): void {
       delete serverConfigs[serverName];
+      void invalidateServer(serverName);
     },
 
     getServerConfig(serverName: string): MCPServerConfig | undefined {
@@ -418,16 +436,7 @@ function createMCPClientManager(): MCPClientManager {
     },
 
     async shutdown(): Promise<void> {
-      for (const [name, state] of clients.entries()) {
-        try {
-          if (state.client?.close) {
-            await state.client.close();
-          }
-        } catch (err) {
-          console.warn(`[MCP] Error closing client ${name}:`, err);
-        }
-      }
-      clients.clear();
+      await Promise.all([...clients.keys()].map(invalidateServer));
       globalInitPromise = null;
     },
   };

@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 
 import { ToolResultDisplay } from "./tool-result-display";
+import { LocalWeatherDisplay } from "./tool-displays/local-weather-display";
 
 
 
@@ -306,11 +307,15 @@ const PurePreviewMessage = ({
 
   isLoading,
 
+  addToolResult,
+
 }: {
 
   message: Message;
 
   isLoading: boolean;
+
+  addToolResult?: (params: { toolCallId: string; result: unknown }) => void;
 
 }) => {
 
@@ -328,10 +333,10 @@ const PurePreviewMessage = ({
 
 
 
-  const hasTools = Boolean(message.toolInvocations && message.toolInvocations.length > 0);
-
+  const weatherTools = (message.toolInvocations || []).filter((t: any) => t.toolName === "requestLocalWeather");
+  const otherTools = (message.toolInvocations || []).filter((t: any) => t.toolName !== "requestLocalWeather");
+  const hasTools = otherTools.length > 0;
   const hasContent = Boolean(message.content && String(message.content).trim().length > 0);
-
   const hasExecution = Boolean(routerAnnotation || hasTools);
 
 
@@ -428,7 +433,7 @@ const PurePreviewMessage = ({
 
                 routerAnnotation={routerAnnotation}
 
-                toolInvocations={message.toolInvocations}
+                toolInvocations={otherTools}
 
                 isLoading={isLoading}
 
@@ -437,6 +442,16 @@ const PurePreviewMessage = ({
               />
 
             )}
+
+            {!isUser && weatherTools.map((toolCall: any) => (
+              <LocalWeatherDisplay
+                key={toolCall.toolCallId}
+                state={toolCall.state}
+                args={toolCall.args}
+                result={toolCall.result}
+                onResolve={addToolResult ? (result) => addToolResult({ toolCallId: toolCall.toolCallId, result }) : undefined}
+              />
+            ))}
 
 
 

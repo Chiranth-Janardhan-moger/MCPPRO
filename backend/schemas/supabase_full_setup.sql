@@ -116,32 +116,41 @@ CREATE TABLE IF NOT EXISTS user_documents (
 CREATE INDEX IF NOT EXISTS idx_user_documents_user
     ON user_documents(user_id, created_at DESC);
 
+ALTER TABLE user_documents
+    ADD COLUMN IF NOT EXISTS is_global BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS file_size BIGINT DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS uploaded_by_email TEXT,
+    ADD COLUMN IF NOT EXISTS description TEXT;
+
 ALTER TABLE user_documents ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "own_user_documents_select" ON user_documents;
 CREATE POLICY "own_user_documents_select" ON user_documents
     FOR SELECT TO authenticated
-    USING (user_id = auth.uid());
+    USING (user_id = auth.uid() OR COALESCE(is_global, false) = true);
 
 DROP POLICY IF EXISTS "own_user_documents_insert" ON user_documents;
 CREATE POLICY "own_user_documents_insert" ON user_documents
     FOR INSERT TO authenticated
-    WITH CHECK (user_id = auth.uid());
+    WITH CHECK (user_id = auth.uid() AND COALESCE(is_global, false) = false);
 
 DROP POLICY IF EXISTS "own_user_documents_update" ON user_documents;
 CREATE POLICY "own_user_documents_update" ON user_documents
     FOR UPDATE TO authenticated
-    USING (user_id = auth.uid())
-    WITH CHECK (user_id = auth.uid());
+    USING (user_id = auth.uid() AND COALESCE(is_global, false) = false)
+    WITH CHECK (user_id = auth.uid() AND COALESCE(is_global, false) = false);
 
 DROP POLICY IF EXISTS "own_user_documents_delete" ON user_documents;
 CREATE POLICY "own_user_documents_delete" ON user_documents
     FOR DELETE TO authenticated
-    USING (user_id = auth.uid());
+    USING (user_id = auth.uid() AND COALESCE(is_global, false) = false);
+
+-- Document mutations must pass through the indexing API.
+REVOKE INSERT, UPDATE, DELETE ON user_documents FROM PUBLIC, anon, authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 4. REQUEST LOGGING (written by the FastAPI backend with the service key;
---    readable by any authenticated user for the admin dashboard)
+--    readable by the owning user, plus service-role access for the admin dashboard)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS mcppro_requests (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -164,18 +173,35 @@ CREATE INDEX IF NOT EXISTS idx_mcppro_requests_timestamp ON mcppro_requests(time
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_success ON mcppro_requests(success);
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_vector_store ON mcppro_requests(vector_store);
 
-ALTER TABLE mcppro_requests ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id);
+ALTER TABLE mcppro_requests
+    ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS user_email TEXT,
+    ADD COLUMN IF NOT EXISTS model TEXT,
+    ADD COLUMN IF NOT EXISTS route TEXT,
+    ADD COLUMN IF NOT EXISTS router_confidence FLOAT,
+    ADD COLUMN IF NOT EXISTS router_reasoning TEXT,
+    ADD COLUMN IF NOT EXISTS tokens_used INTEGER DEFAULT 0;
 
 ALTER TABLE mcppro_requests ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "authenticated_read_requests" ON mcppro_requests;
 CREATE POLICY "authenticated_read_requests" ON mcppro_requests
     FOR SELECT TO authenticated
-    USING (
-        auth.uid() = user_id
-        OR EXISTS (SELECT 1 FROM admin_users WHERE admin_users.user_id = auth.uid())
-    );
+    USING (auth.uid()::text = user_id::text);
 -- Writes happen with SUPABASE_SERVICE_KEY which bypasses RLS.
+
+-- ----------------------------------------------------------------------------
+-- 4b. SYSTEM SETTINGS (stores LLM API keys & admin configs; service_role only)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS app_system_settings (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by TEXT
+);
+
+ALTER TABLE app_system_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE app_system_settings FROM anon, authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 5. PGVECTOR CHUNK STORE (used by the backend SupabaseVectorStore)
@@ -196,6 +222,7 @@ CREATE INDEX IF NOT EXISTS documents_metadata_idx ON documents USING GIN (metada
 
 ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
 -- No policies: only the service role touches chunk rows directly.
+REVOKE ALL ON TABLE documents FROM anon, authenticated;
 
 CREATE OR REPLACE FUNCTION match_documents(
     query_embedding VECTOR(1536),
@@ -223,7 +250,7 @@ BEGIN
 END;
 $$;
 
-GRANT USAGE ON SCHEMA public TO authenticated;
+REVOKE ALL ON FUNCTION match_documents(VECTOR, JSONB) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION match_documents TO service_role;
 
 CREATE OR REPLACE FUNCTION get_document_count(filter JSONB DEFAULT '{}')
@@ -240,6 +267,7 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION get_document_count(JSONB) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION get_document_count TO service_role;
 
 CREATE OR REPLACE FUNCTION delete_documents(filter JSONB DEFAULT '{}')
@@ -256,6 +284,7 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION delete_documents(JSONB) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION delete_documents TO service_role;
 
 -- ----------------------------------------------------------------------------

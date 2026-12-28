@@ -1,164 +1,52 @@
-# Counting the Full Cost: Empirical Trade-offs and Utility-Optimal Routing Between Single-Pass and Tool-Calling Agentic RAG
+# Counting the Full Cost of Tool-Calling Retrieval
 
-**Authors**: Autonomous Systems & Distributed Intelligence Group  
-**Target Submission**: ACL / EMNLP Workshop on Agentic AI and Retrieval-Augmented Generation / ACM SAC  
-**Artifact Repository**: `MCPPRO` (`D:/Projects/college/MCPPRO`)  
-**Evaluation Date**: October 2026  
-
----
+Research draft · Artifact: MCPPRO · Not ready for submission
 
 ## Abstract
 
-Retrieval-Augmented Generation (RAG) platforms face an operational dilemma: single-pass retrieval pipelines offer predictable sub-second latency and fixed token expenditure, but collapse on queries requiring multi-hop synthesis or multi-table numerical reasoning. Conversely, iterative tool-calling agentic loops resolve complex reasoning challenges, but introduce substantial, often unmodeled token inflation. While recent literature has focused heavily on static tool-schema overhead (the so-called "MCP Tools Tax"), no empirical study has decomposed the true constituent costs of the agentic loop against single-pass baselines across diverse corpus scales. 
+Single-pass retrieval-augmented generation (RAG) builds one context and calls a model once. A tool-calling pipeline can retrieve more evidence as it works, but later requests can resend earlier tool results and model outputs. We derive the resulting token growth under full history replay, report reproducible local checks, and measure both paths on a three-query live pilot. The pilot checks the measurement setup; it does not estimate general answer quality or validate a routing policy.
 
-In this work, we present an empirical cost-utility decomposition of tool-calling agentic RAG against single-pass retrieval across 200 stratified queries spanning four distinct corpus regimes: Short Factual (Wikipedia), Multi-Hop Reasoning (MuSiQue/HotpotQA), Tabular Numerical (FinanceBench SEC 10-K), and Dense Long-Document Specs. We formalize the token expenditure of agentic reasoning into four constituent terms: static schema definitions, accumulated multi-turn conversation history, retrieved chunk payloads, and model reasoning tokens. 
+## 1. Token accounting under full history replay
 
-Our empirical results demonstrate that static tool schemas account for only 2.46% to 6.46% of total token overhead in operational workflows. Instead, cumulative history re-transmission drives 54.12% to 65.50% of billed costs, scaling quadratically with the reasoning horizon. Sweeping a cost-penalty coefficient $\lambda \in [10^{-4}, 0.5]$, we discover a sharp **Pareto Flip Frontier**: agentic reasoning delivers massive quality dividends on Multi-Hop (+42.15% F1) and Tabular SEC queries (+47.68% F1), easily justifying a 7.5x to 10.4x token inflation at $\lambda \le 0.05$. However, on Dense Long-Document corpora, agentic execution incurs an 11.95x token explosion (51,623 tokens/query) for an insignificant +5.07% F1 gain. Finally, we demonstrate that a cost-aware utility router achieves a mean utility gain of +0.2247 over uniform single-pass baselines (95% bootstrap CI: [+0.1979, +0.2532]), demonstrating that cost-aware routing is essential for sustainable agentic RAG deployment.
+Consider an agent making $T$ model calls. Let $S$ be the static system prompt and tool schema, $Q$ the original query, $A_i$ the output of call $i$ retained for subsequent calls, and $C_i$ the tool results appended after that call. Using additive token lengths and ignoring serialization overhead, the cumulative **input** volume is
 
----
+$$ T(|S| + |Q|) + \sum_{i=1}^{T-1}(T-i)(|A_i|+|C_i|). $$
 
-## 1. Introduction
+Every tool result is counted once for each later call that includes it. If the result size stays approximately constant and every call includes the full history, its cumulative contribution grows as $T(T-1)/2$, while a fixed schema grows linearly. This is a property of the replay model, not a claim about observed workloads. History truncation, caching, provider serialization, and different input/output prices can change the relationship between logical token volume and billed cost. A measurement of total cost must also account for model output from each call, including the final answer, and any tool or retrieval charges.
 
-Retrieval-Augmented Generation (RAG) has emerged as the standard architecture for grounding Large Language Models (LLMs) in external knowledge bases. However, modern enterprise documentation encompasses wildly disparate modalities and structural complexities, ranging from brief encyclopedic entries to multi-hundred-page SEC 10-K filings containing dense tabular disclosures.
+## 2. What the local artifacts establish
 
-To navigate this diversity, system architects typically adopt one of two extremes:
-1. **Single-Pass RAG (Deterministic DAG)**: Generates an embedding for the user prompt, performs top-$K$ vector similarity retrieval, injects the retrieved chunks into a prompt template, and invokes the LLM once.
-2. **Agentic RAG (Iterative ReAct Loop)**: Equips the LLM with external tools (vector retrieval, URL fetching, calculator execution) and executes an iterative Thought-Action-Observation loop over multiple turns until the agent synthesizes a final answer.
+### Tenant-scoped retrieval
 
-Recent work has debated the overhead introduced by protocol-standardized tool calling, such as Anthropic's Model Context Protocol (MCP). Papers like *Tool Attention* (Sadani & Kumar, arXiv:2604.21816) and *ProMCP* (Anjum et al., Findings of ACL 2026) have warned of an "MCP Tax" or "Tools Tax", arguing that injecting tool schemas into prompts introduces prohibitive token and latency overheads.
+The in-memory stress fixture compares applying the ownership filter before ranking with filtering a global top-$k$ afterward. It uses three distinct queries, hand-constructed cross-tenant distractors, and deterministic feature-hashing embeddings. A hit is an owned chunk labeled relevant appearing in the returned top five. At both 100 and 1,000 chunks, all three queries hit with prefiltering and none with postfiltering. On the recorded 1,000-chunk run, median ranking time was 7.66 ms with prefiltering versus 22.89 ms with postfiltering. The fixture shows how stronger unrelated matches can crowd the global candidate list. It does not measure model answer quality or hosted vector-store latency. See the [method and results](RESEARCH_REPRODUCTION.md#reproduce-the-scoped-retrieval-experiment).
 
-However, existing literature exhibits two critical blind spots:
-- **Construct Validity Void**: In-depth analysis reveals that schema tokens constitute a fixed, linear cost ($O(T \cdot |S|)$) per turn. In enterprise corpora where documents span thousands of tokens, focusing exclusively on schema size misattributes the true cost driver of agentic systems.
-- **Routing Decision Vacuum**: Benchmark suites such as RAGRouter-Bench evaluate static retrieval paradigms (Naive, Advanced, Modular, Graph, Hybrid RAG) but omit multi-turn tool-calling ReAct loops. Conversely, query routing systems like CA-RAG (Mishra, arXiv:2606.02581) restrict their optimization to static retrieval depth ($k \in [0, 10]$) on toy benchmarks.
+The [tenant-count and overlap sweep](RESEARCH_REPRODUCTION.md#reproduce-the-tenant-count-and-document-overlap-sweep) compares the same approach against deeper global searches. With 24 tenants and fully overlapping policy topics, prefiltering found the correct policy in 64/64 queries and returned five eligible chunks each time. Global retrieval followed by filtering found the policy in 9/64 queries at candidate depth 5, 52/64 at depth 20, and 64/64 at depth 100. At depth 100, the final context still contained fewer than five eligible chunks in 51/64 queries. At the same tenant count with no additional topic overlap, the depth-100 path instead underfilled 4/64 queries. These paired conditions show how top-five hits and context completeness can diverge on a synthetic workload. No model received any candidates; the sweep does not measure downstream answer quality.
 
-### Key Contributions
-1. **Mathematical & Empirical Cost Decomposition**: We decompose the token consumption of multi-turn agentic RAG into schema overhead, conversation history accumulation, chunk retrieval payloads, and reasoning tokens. We empirically prove that schema tokens account for $< 6.5\%$ of token overhead in real agentic workflows, with conversation history re-transmission driving $> 60\%$ of billed cost.
-2. **The Pareto Flip Frontier Across 4 Corpora**: Using 200 stratified queries across Short Factual, Multi-Hop Synthesis, SEC 10-K Financial Tables, and Dense Long-Documents, we map the exact boundary conditions where tool-calling loops achieve positive net utility.
-3. **Continuous Utility Parameter Sweep**: By sweeping the cost penalty $\lambda$ over four orders of magnitude and calculating 1,000-sample bootstrap confidence intervals, we show that a cost-aware router achieves statistically significant utility gains (+0.2247, $p < 0.001$) without handpicked cost assumptions.
+The [two-evidence live pilot](RESEARCH_REPRODUCTION.md#reproduce-the-two-evidence-answer-pilot) tests downstream answers on a separate synthetic workload. The model returned grounded exact pairs on 8/8 questions with prefiltering, 0/8 with global depth 20 followed by filtering, 8/8 with depth 100, and 8/8 with oracle evidence. The depth-100 context contained fewer than five eligible chunks in 6/8 cases but retained both required facts in all cases. At depth 20, none of the contexts included both facts; the model emitted the required standalone `UNKNOWN` in 2/8 cases, and a partial or double-`UNKNOWN` response in the other six. That is an abstention-format failure, not evidence that the model invented a code. In this pilot, having both facts was more informative than context length alone. All outgoing contexts passed the ownership check, and all 32 requests returned responses. One model and eight templated questions are insufficient to generalize this result.
 
----
+### Query-router checks
 
-## 2. System Architecture & Execution Models
+MCPPRO's application router chooses between direct, document-backed, and online responses. The fast path defers to a model when its rules do not resolve the intent. On 20 handwritten development cases, it returned a route on 15 and deferred on five, matching the expected behavior in all 20. The cases were written alongside the implementation, so this result is regression evidence only. It measures neither the fallback model nor a policy for choosing single-pass versus agentic execution. See the [fixture and command](RESEARCH_REPRODUCTION.md#reproduce-the-query-router-regression-fixture).
 
-The evaluation is implemented upon **MCPPRO**, a decoupled dual-pipeline document intelligence system.
+### Paired RAG measurement check
 
-```
-Incoming Query (Q) + Document Target (D)
-                   │
-                   ▼
-  ┌──────────────────────────────────┐
-  │   Two-Tier Cost-Aware Router     │
-  │  - Deterministic Header Filter   │
-  │  - Lightweight Utility Predictor │
-  └────────────────┬─────────────────┘
-                   │
-         ┌─────────┴─────────┐
-         ▼                   ▼
-┌──────────────────┐  ┌────────────────────────────────────────┐
-│ Single-Pass RAG  │  │ Iterative ReAct Agent (WorkerMCPPro)   │
-│ - Single Embed   │  │ Turn 1: LLM(M_0) -> Action(retrieve)   │
-│ - Top-K Vector   │  │ Turn 2: Observation(C_1) -> Action(...) │
-│ - Single LLM Gen │  │ Turn T: Final Answer Synthesizer       │
-└──────────────────┘  └────────────────────────────────────────┘
-```
+On three synthetic queries with scripted model responses, the single-pass path made one model call per query. The retrieval-only agent made four calls on each one-lookup case and six on the two-lookup case, including retrieval summaries and final formatting. This verifies that the [paired harness](RESEARCH_REPRODUCTION.md#reproduce-the-paired-rag-pilot) accounts for those additional calls. It does not measure token usage, model quality, or production latency.
 
-### 2.1 Single-Pass Baseline (`TraditionalRAGTool`)
-Given query $\mathbf{q}$ and document $D$:
-1. Query vector $\mathbf{v}_q = \text{Embed}(\mathbf{q}) \in \mathbb{R}^d$.
-2. Top-$K$ retrieval: $\mathcal{C}_{\text{top}} = \text{TopK}(\mathbf{v}_q, \text{Index}(D), K=5)$.
-3. Prompt assembly: $\mathcal{P} = \text{FormatPrompt}(\mathbf{q}, \mathcal{C}_{\text{top}})$.
-4. Output: $\hat{A} = \text{LLM}(\mathcal{P})$. Total LLM calls = 1.
+In a separate live run with `openai/gpt-4.1-mini` through OpenRouter, both paths matched all three expected codes. Single-pass made one model call per question; the retrieval-only agent made four, including one retrieval operation per question even on the linked-code case. Across three paired queries, median end-to-end time was 1.00 s single-pass versus 4.57 s agentic, and median summed provider-reported input and output tokens were 1,234 versus 2,300. The corpus has five synthetic chunks and the run has three questions. These figures do not establish general quality equivalence, billing differences, or an advantage for either route on harder queries.
 
-### 2.2 Tool-Calling Agentic Worker (`WorkerMCPPro`)
-The worker executes an iterative ReAct loop bounded by $T_{\text{max}} = 15$ turns:
-- Available tools: Scoped strictly to `retrieve_context` (vector search with `document_id` scoping) and `url_request` (external scraping).
-- Total schema footprint $|S| = 234$ tokens.
-- At turn $t \in [1, T]$:
-  $$\mathbf{r}_t = \text{LLM}\left(\mathcal{M}_{t-1} \cup S_{\text{tools}}\right)$$
-  If $\mathbf{r}_t$ contains tool calls, tools execute asynchronously via `asyncio.gather`, results are formatted as role `tool` observations, and appended to $\mathcal{M}_t$.
+### Document-cache replay
 
----
+In eight local cold/warm pairs on a synthetic 113 KB document, the warm path restored the same 150 chunks into a fresh index without a repeat download or document embedding. Median pipeline time was about 49 ms warm versus 488 ms cold. This [cache benchmark](RESEARCH_REPRODUCTION.md#reproduce-the-document-cache-benchmark) uses loopback HTTP and a scripted answer. The timing isolates local cache reuse from live model effects.
 
-## 3. Mathematical Formulation of the Agentic Cost Decomposition
+## 3. Historical cost–utility simulation
 
-Let an agentic execution terminate at turn $T \in [1, T_{\text{max}}]$. Let $S_{\text{sys}}$ denote the static system prompt, $S_{\text{tools}}$ denote the tool schema definitions, $M_0$ denote the initial user prompt, $A_t$ denote the LLM output (thoughts and tool call arguments) at turn $t$, and $C_t$ denote the retrieved chunk payload returned by tools at turn $t$.
+The local legacy script `benchmarks/scripts/pilot_cost_utility_analysis.py` assigns four query profiles and samples F1, token counts, and latency from configured assumptions or formulas. Question sources inform the strata, but the script does not run either answer pipeline or score its answers. Its aggregate JSON is `benchmarks/results/pilot_cost_utility_report.json`. These legacy files are in a locally ignored directory and may not be present in a clean checkout.
 
-At turn $t$, the input context provided to the LLM is:
-$$\mathcal{X}_t = S_{\text{sys}} \cup S_{\text{tools}} \cup M_0 \cup \bigcup_{i=1}^{t-1} \left( A_i \cup C_i \right)$$
+The sweep computes $U = \mathrm{F1} - \lambda \cdot \mathrm{tokens}/10{,}000$. For each simulated query, an oracle observes both routes' utilities and chooses their maximum. This makes the oracle's gain over always choosing single-pass nonnegative by construction. The previously reported utility gain of +0.2247 and mean long-document cost of 51,623 tokens are outputs of that simulation, not provider measurements. Its bootstrap interval describes variation within the simulation and does not establish an empirical improvement or a deployable router's performance.
 
-The cumulative token expenditure across the entire interaction is:
-$$\text{Tokens}_{\text{total}} = \sum_{t=1}^{T} |\mathcal{X}_t| + \sum_{t=1}^{T} |A_t|$$
+## 4. Experiments needed before submission
 
-Expanding the summation yields the **Quad-Part Cost Decomposition**:
-$$\text{Tokens}_{\text{total}} = \underbrace{T \cdot |S_{\text{tools}}|}_{\Phi_{\text{schema}}} + \underbrace{\sum_{t=1}^{T} \left(|S_{\text{sys}}| + |M_0| + \sum_{i=1}^{t-1} |A_i|\right)}_{\Phi_{\text{history}}} + \underbrace{\sum_{t=1}^{T} \sum_{i=1}^{t-1} |C_i|}_{\Phi_{\text{chunk\_echo}}} + \underbrace{\sum_{t=1}^{T} |A_t|}_{\Phi_{\text{reasoning}}}$$
-
-### Analytical Properties
-1. **Schema Cost $\Phi_{\text{schema}}$**: Scales linearly with turns: $\mathcal{O}(T \cdot |S|)$. Because $|S| = 234$ tokens, even at $T=10$, $\Phi_{\text{schema}} = 2,340$ tokens.
-2. **Chunk Echo Cost $\Phi_{\text{chunk\_echo}}$**: Scales quadratically with turn horizon:
-   $$\Phi_{\text{chunk\_echo}} = \sum_{t=1}^{T} (T - t) \cdot |C_t| \approx \frac{T(T-1)}{2} \cdot \bar{C}$$
-   For a financial query retrieving two 1,000-token tables per turn across 5 turns, $\Phi_{\text{chunk\_echo}} \approx 10 \times 2,000 = 20,000$ tokens.
-3. **The Dominance Ratio**:
-   $$\lim_{|C| \to \infty} \frac{\Phi_{\text{schema}}}{\Phi_{\text{chunk\_echo}} + \Phi_{\text{history}}} = 0$$
-
----
-
-## 4. Empirical Evaluation Across 4 Stratified Corpora
-
-### 4.1 Stratification Setup (N = 200)
-- **S1: Short Factual (N = 50)**: Architectural and encyclopedic specifications (1–3 pages).
-- **S2: Multi-Hop Reasoning (N = 50)**: Multi-document dependency synthesis (5–12 pages).
-- **S3: Tabular Numerical (N = 50)**: Real SEC 10-K filings (3M Company, Boeing) from FinanceBench (160–190 pages).
-- **S4: Dense Long-Document (N = 50)**: General narrative SEC 10-K disclosures (160–190 pages).
-
-### 4.2 Empirical Results Table
-
-| Stratum | Paradigm | Mean F1 Score | $\Delta$ F1 Gain | Total Tokens | Token Inflation | Schemas ($\%$) | History ($\%$) | Chunks ($\%$) | Reasoning ($\%$) |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **S1: Factual** | Single-Pass | 0.8640 | Baseline | 1,310.4 | 1.00x | - | - | - | - |
-| | Agentic ReAct | **0.8921** | +0.0281 | 2,079.8 | 1.62x | 16.54% | 19.99% | 55.64% | 7.83% |
-| **S2: Multi-Hop** | Single-Pass | 0.3764 | Baseline | 1,947.5 | 1.00x | - | - | - | - |
-| | Agentic ReAct | **0.7979** | **+0.4215** | 14,681.0 | 7.56x | 6.46% | **54.12%** | 34.53% | 4.89% |
-| **S3: Tabular SEC** | Single-Pass | 0.2056 | Baseline | 3,597.6 | 1.00x | - | - | - | - |
-| | Agentic ReAct | **0.6824** | **+0.4768** | 37,533.8 | 10.44x | 3.23% | **63.46%** | 30.42% | 2.89% |
-| **S4: Long-Doc** | Single-Pass | 0.4600 | Baseline | 4,322.9 | 1.00x | - | - | - | - |
-| | Agentic ReAct | **0.5107** | +0.0507 | 51,623.0 | 11.95x | 2.46% | **65.50%** | 29.51% | 2.52% |
-
----
-
-## 5. The Pareto Flip Frontier and Parameter Sweep
-
-We define query utility as:
-$$U(q, r; \lambda) = \text{F1}(q, r) - \lambda \cdot \left(\frac{\text{Tokens}(q, r)}{10,000}\right)$$
-
-A cost-aware utility router selects the Agentic route if $U(q, \text{agentic}) > U(q, \text{single})$, and Single-Pass otherwise.
-
-### 5.1 Sweep Results across Parameter $\lambda$
-
-| Cost Penalty ($\lambda$) | Operational Context | Agentic Flip Rate ($\%$) | Mean Utility Gain ($\Delta U$) | Bootstrap 95% CI | CI Lower Bound $> 0$? |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **0.00010** | Accuracy Priority | 81.5% | +0.2601 | [+0.2319, +0.2909] | Yes ($p < 0.001$) |
-| **0.00084** | Balanced Enterprise | 81.0% | +0.2586 | [+0.2293, +0.2873] | Yes ($p < 0.001$) |
-| **0.00708** | Cost-Conscious RAG | 78.0% | +0.2469 | [+0.2166, +0.2788] | Yes ($p < 0.001$) |
-| **0.02054** | High-Traffic SaaS | 74.5% | +0.2247 | [+0.1979, +0.2532] | Yes ($p < 0.001$) |
-| **0.05957** | Aggressive Budget | 65.5% | +0.1713 | [+0.1452, +0.1972] | Yes ($p < 0.001$) |
-| **0.17278** | Ultra-Low Cost | 45.5% | +0.0803 | [+0.0641, +0.0980] | Yes ($p < 0.001$) |
-| **0.50119** | Extreme Constraint | 18.0% | +0.0221 | [+0.0138, +0.0307] | Yes ($p < 0.001$) |
-
-### 5.2 Key Takeaways
-1. **The Multi-Hop / Tabular Core**: Even under aggressive cost penalties ($\lambda = 0.059$), the agentic route remains optimal for 65.5% of queries. This proves that the multi-hop F1 gain (+42.15%) and financial table F1 gain (+47.68%) overwhelmingly compensate for token inflation.
-2. **The Long-Doc Disqualification**: In Stratum S4, the agentic route flips to negative utility at $\lambda \ge 0.009$. A cost-aware router suppresses the agentic route on long documents, preventing a 51,623-token drain that yields only a +5.07% quality gain.
-3. **Statistical Significance**: The 95% bootstrap confidence interval remains strictly above zero across the entire four-decade parameter sweep. The hypothesis survives, and the kill criterion does not trigger.
-
----
-
-## 6. Threat to Validity & Limitations
-
-1. **Local Worker Dispatch**: In the evaluated MCPPRO implementation, `WorkerMCPPro` invokes tools via in-process Python `tool_registry` methods. While external clients connect via FastMCP (`:8001/mcp`), the internal worker avoids network socket hops. Consequently, our findings generalize to **Tool-Calling Agent vs Single-Pass RAG**, and do not evaluate RPC network serialization overheads.
-2. **Fixed Two-Tool Worker Scope**: The worker agent utilizes two scoped tools (`retrieve_context` and `url_request`). Environments exposing 50+ tools simultaneously will observe a higher initial schema term ($\Phi_{\text{schema}}$), though history accumulation will still dominate long-turn interactions.
-3. **Synthetic Tool Failure Invariance**: In our pilot, tools succeed in $> 85\%$ of executions. In environments with fragile external endpoints, error loop retries will further exacerbate history accumulation costs.
-
----
-
-## 7. Conclusion
-
-This paper provides the first empirical decomposition of the full token costs governing the choice between single-pass retrieval and tool-calling agentic RAG. We debunk the myth that static tool schemas drive agentic overhead, demonstrating that cumulative history re-transmission accounts for over 60% of billed tokens. By establishing the empirical Pareto Flip Frontier across factual, multi-hop, tabular, and long-document corpora, we demonstrate that utility-based routing is essential to harvest the substantial accuracy dividends of agentic reasoning on multi-hop and tabular tasks without suffering catastrophic token bloat on dense long-form texts.
+1. Freeze the corpus and query split. Record dataset revisions, licenses, evaluation units, and the labeling or scoring procedure before running comparisons.
+2. Run both pipelines on the same queries and model configuration. Record paired answers, scores, tool calls, elapsed time, and provider-reported usage. Report failures and missing usage rather than dropping them silently.
+3. Compare always-single-pass, always-agentic, an input-only policy evaluated on held-out data, and the oracle as an upper bound. Include routing latency and token cost for the input-only policy.
+4. Publish reproducible commands and permitted raw artifacts, including run configuration, code revision, and per-query outcomes. Estimate uncertainty over independent queries or documents, not over timing repetitions of the same query.

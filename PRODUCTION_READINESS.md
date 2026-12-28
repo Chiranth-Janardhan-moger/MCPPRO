@@ -8,7 +8,7 @@ This guide documents the architecture, deployment configurations, and monitoring
 
 ### 1. Project Topology
 MCPPro follows a modern decoupled architecture:
-*   **Frontend**: Next.js 14 Web App served via Node container. Contains full-featured chat interfaces and an API gateway for serverless LLM/MCP orchestrations.
+*   **Frontend**: Next.js 16 Web App served via Node container. Contains full-featured chat interfaces and an API gateway for serverless LLM/MCP orchestrations.
 *   **Backend**: FastAPI Python 3.12 microservice running an agentic RAG system with multi-document parsing, vector indexers, and local caching.
 *   **Vector Storage**: Supports local on-disk SQLite/In-memory vector store, local/remote **Qdrant**, or cloud **Pinecone**.
 *   **Telemetry & Logs Database**: **Supabase** (PostgreSQL) is used as the relational database for logging agent requests, performance diagnostics, and tool executions.

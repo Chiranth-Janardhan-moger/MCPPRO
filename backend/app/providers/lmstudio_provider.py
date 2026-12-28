@@ -6,19 +6,27 @@ from app.providers.base import BaseLLMProvider
 
 
 class LMStudioProvider(BaseLLMProvider):
-    def __init__(self, api_key: str = "lm-studio", model: str = "local-model", base_url: str = "http://localhost:1234/v1"):
+    def __init__(self, api_key: str = "lm-studio", model: str = "local-model", base_url: str = "http://localhost:1234/v1",
+                 *, temperature: float = 0.3, timeout: float | None = None, max_retries: int | None = None):
         self.api_key = api_key  # LM Studio doesn't require a real API key
         self.model = model
         self.base_url = base_url
+        request_options = {}
+        if timeout is not None:
+            request_options["timeout"] = timeout
+        if max_retries is not None:
+            request_options["max_retries"] = max_retries
         self.llm = ChatOpenAI(
             api_key=api_key,
             base_url=base_url,  
             model=model,
-            temperature=0.3
+            temperature=temperature,
+            **request_options,
         )
         self.client = openai.AsyncOpenAI(
             api_key=api_key,
-            base_url=base_url
+            base_url=base_url,
+            **request_options,
         )
 
 

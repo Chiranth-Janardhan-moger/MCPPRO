@@ -3,7 +3,7 @@
 import React, { memo } from 'react';
 import { ToolInvocation } from "ai";
 import { motion } from 'framer-motion';
-import { Database, Search, FileText, BarChart, Image as ImageIcon, Mail, MonitorPlay, ExternalLink, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Database, Search, FileText, BarChart, Image as ImageIcon, Mail, MonitorPlay, ExternalLink, Loader2, CheckCircle2, AlertCircle, MapPin } from 'lucide-react';
 import { SupabaseQuery } from "./tool-displays/supabase-query";
 import { ChartDisplay } from './tool-displays/chart-display';
 import { ImageDisplay } from './tool-displays/image-display';
@@ -11,6 +11,7 @@ import { TavilySearchResult } from "./tool-displays/tavily-search-result";
 import { RagResultDisplay } from './tool-displays/rag-result-display';
 import { GenericToolDisplay } from './tool-displays/generic-tool-display';
 import { V0ToolDisplay } from './tool-displays/v0-tool-display';
+import { LocalWeatherDisplay } from './tool-displays/local-weather-display';
 import { FunctionSquareIcon } from "lucide-react";
 
 interface ToolResultDisplayProps {
@@ -75,6 +76,9 @@ const TOOL_COMPONENTS: { [key: string]: React.FC<any> } = {
     );
   },
   playwrightCloudBrowser: ({ result, args }) => TOOL_COMPONENTS.stagehandRun({ result, args }),
+  requestLocalWeather: ({ result, args }) => (
+    <LocalWeatherDisplay state="result" result={result} args={args} />
+  ),
 };
 
 function getToolComponent(toolName: string): React.FC<any> {
@@ -95,6 +99,7 @@ const TOOL_DISPLAY_NAMES: { [key: string]: string } = {
   sendHealthReport: "Health Report",
   stagehandRun: "Web Automation",
   playwrightCloudBrowser: "Cloud Browser Automation",
+  requestLocalWeather: "Local Weather & 7-Day Comparison",
 };
 
 function getToolDisplayName(toolName: string): string {
@@ -112,6 +117,7 @@ const TOOL_ICONS: { [key: string]: React.ComponentType<{ className?: string }> }
   sendHealthReport: Mail,
   stagehandRun: MonitorPlay,
   playwrightCloudBrowser: MonitorPlay,
+  requestLocalWeather: MapPin,
 };
 
 function ToolResultDisplayInternal({ toolCall }: ToolResultDisplayProps) {

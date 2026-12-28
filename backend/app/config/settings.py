@@ -35,6 +35,7 @@ class Settings(BaseSettings):
 
     # Authentication (required)
     BEARER_TOKEN: str = ""
+    ALLOW_PRIVATE_URLS: bool = False
 
     # Vector Store Configuration
     DEFAULT_VECTOR_STORE: str = "inmemory"
@@ -103,6 +104,9 @@ class Settings(BaseSettings):
     # Caching Configuration
     ENABLE_CACHING: bool = True
     CACHE_MIN_CHUNKS: int = 0
+    CACHE_TTL_SECONDS: int = 3600
+    CACHE_MAX_ENTRIES: int = 128
+    CACHE_MAX_BYTES: int = 256 * 1024 * 1024
 
     # Agent Configuration
     AGENT_ENABLED: bool = True
@@ -123,6 +127,17 @@ class Settings(BaseSettings):
         for name, value in self.__dict__.items():
             if value == "":
                 setattr(self, name, None)
+
+        environment = self.ENVIRONMENT.lower()
+        if environment not in {"development", "test", "production"}:
+            raise ValueError("ENVIRONMENT must be development, test, or production")
+        if environment == "production":
+            if not self.BEARER_TOKEN:
+                raise ValueError("BEARER_TOKEN is required in production")
+            if self.ALLOW_PRIVATE_URLS:
+                raise ValueError("ALLOW_PRIVATE_URLS cannot be enabled in production")
+            if "*" in self.cors_origin_list:
+                raise ValueError("Wildcard CORS origins are not allowed in production")
         return self
 
 

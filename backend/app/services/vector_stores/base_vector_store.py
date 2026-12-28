@@ -40,17 +40,10 @@ class BaseVectorStore(ABC):
         """Delete documents by IDs"""
         pass
 
-    def delete_by_document_id(self, document_id: str, namespace: Optional[str] = None) -> bool:
-        """Delete all chunk entries associated with a parent document ID."""
-        return self.delete_documents(ids=[document_id], namespace=namespace)
-
-    def delete_by_document_id(self, document_id: str, namespace: Optional[str] = None) -> bool:
-        """Delete all chunk entries associated with a parent document ID."""
-        return self.delete_documents(ids=[document_id], namespace=namespace)
-
-    def delete_by_document_id(self, document_id: str, namespace: Optional[str] = None) -> bool:
-        """Delete all chunk entries associated with a parent document ID."""
-        return self.delete_documents(ids=[document_id], namespace=namespace)
+    @abstractmethod
+    def delete_by_document_id(self, document_id: str, *, user_id: str, is_global: bool) -> bool:
+        """Delete chunks by parent ID. A missing document is already deleted."""
+        pass
     
     @abstractmethod
     def get_document_count(self, namespace: Optional[str] = None) -> int:
@@ -83,11 +76,11 @@ class BaseVectorStore(ABC):
         """Check if this vector store supports caching"""
         return False
     
-    def load_from_cache(self, document_url: str) -> bool:
-        """Load cached vector store for document URL. Returns True if successful."""
-        return False
+    def load_from_cache(self, cache_key: str, document_id: str) -> int:
+        """Restore this document's cached chunks; return their count, or zero on miss."""
+        return 0
     
-    def save_to_cache(self, document_url: str) -> bool:
+    def save_to_cache(self, document_url: str, document_id: str) -> bool:
         """Save current vector store to cache for document URL. Returns True if successful."""
         return False
     

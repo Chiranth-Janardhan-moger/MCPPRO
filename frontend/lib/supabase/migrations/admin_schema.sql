@@ -77,3 +77,41 @@ CREATE INDEX IF NOT EXISTS idx_mcppro_requests_success ON mcppro_requests(succes
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_user_id ON mcppro_requests(user_id);
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_route ON mcppro_requests(route);
 CREATE INDEX IF NOT EXISTS idx_mcppro_requests_model ON mcppro_requests(model);
+
+-- 4. Enable Row Level Security (RLS)
+ALTER TABLE app_system_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE app_system_settings FROM anon, authenticated;
+
+ALTER TABLE user_documents ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "own_user_documents_select" ON user_documents;
+CREATE POLICY "own_user_documents_select" ON user_documents
+    FOR SELECT TO authenticated
+    USING (user_id = auth.uid() OR is_global = true);
+
+DROP POLICY IF EXISTS "own_user_documents_insert" ON user_documents;
+CREATE POLICY "own_user_documents_insert" ON user_documents
+    FOR INSERT TO authenticated
+    WITH CHECK (user_id = auth.uid() AND COALESCE(is_global, false) = false);
+
+DROP POLICY IF EXISTS "own_user_documents_update" ON user_documents;
+CREATE POLICY "own_user_documents_update" ON user_documents
+    FOR UPDATE TO authenticated
+    USING (user_id = auth.uid() AND COALESCE(is_global, false) = false)
+    WITH CHECK (user_id = auth.uid() AND COALESCE(is_global, false) = false);
+
+DROP POLICY IF EXISTS "own_user_documents_delete" ON user_documents;
+CREATE POLICY "own_user_documents_delete" ON user_documents
+    FOR DELETE TO authenticated
+    USING (user_id = auth.uid() AND COALESCE(is_global, false) = false);
+
+-- Document mutations must pass through the indexing API.
+REVOKE INSERT, UPDATE, DELETE ON user_documents FROM PUBLIC, anon, authenticated;
+
+ALTER TABLE mcppro_requests ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "authenticated_read_requests" ON mcppro_requests;
+CREATE POLICY "authenticated_read_requests" ON mcppro_requests
+    FOR SELECT TO authenticated
+    USING (auth.uid()::text = user_id::text);
+

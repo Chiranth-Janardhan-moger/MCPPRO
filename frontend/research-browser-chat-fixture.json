@@ -1,0 +1,30 @@
+{
+  "scope": "Browser through production Next.js; fixture database and scripted loopback provider",
+  "node": "v24.18.0",
+  "chromium": "151.0.7922.34",
+  "platform": "win32 10.0.26300",
+  "medianVisibleMs": 192,
+  "medianDurableMs": 270,
+  "samples": [
+    {
+      "visibleMs": 238,
+      "durableMs": 387
+    },
+    {
+      "visibleMs": 183,
+      "durableMs": 227
+    },
+    {
+      "visibleMs": 185,
+      "durableMs": 306
+    },
+    {
+      "visibleMs": 217,
+      "durableMs": 270
+    },
+    {
+      "visibleMs": 192,
+      "durableMs": 197
+    }
+  ]
+}

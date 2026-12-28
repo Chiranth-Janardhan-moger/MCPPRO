@@ -1,47 +1,54 @@
 import aiohttp
 import asyncio
 import ipaddress
-import socket
-from urllib.parse import urlparse
+import logging
+from yarl import URL
 from typing import Any, Dict, Optional, ClassVar
 from app.tools.base import BaseTool, ToolResult
 from app.config.settings import settings
 
+logger = logging.getLogger(__name__)
+
+
+def _address_allowed(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return not (ip.is_link_local or ip.is_multicast) and (
+        settings.ALLOW_PRIVATE_URLS or (ip.is_global and not ip.is_reserved)
+    )
+
+
+class PublicAddressResolver(aiohttp.ThreadedResolver):
+    """Check the exact addresses the connector will use."""
+
+    async def resolve(self, *args, **kwargs):
+        records = await super().resolve(*args, **kwargs)
+        if not records or any(not _address_allowed(record["host"]) for record in records):
+            raise OSError("Outbound address is not allowed")
+        return records
+
 
 def is_safe_url(url: str) -> tuple[bool, str]:
-    """Validate a URL against SSRF targets.
-
-    Resolves the hostname and rejects private / loopback / link-local /
-    reserved addresses. Cloud metadata and link-local addresses are unconditionally
-    blocked in all environments.
-    """
+    """Validate URL syntax and IP literals, which bypass the DNS resolver."""
     try:
-        parsed = urlparse(url)
+        parsed = URL(url)
         if parsed.scheme not in ("http", "https"):
-            return False, f"Unsupported scheme: {parsed.scheme or '(none)'}"
-        hostname = parsed.hostname
+            return False, "Only HTTP and HTTPS are allowed"
+        hostname = parsed.raw_host
         if not hostname:
             return False, "URL has no hostname"
+        if parsed.raw_user is not None or parsed.raw_password is not None:
+            return False, "Credentials in URLs are not allowed"
 
         # Block obvious metadata endpoints by name before resolution.
-        lower_host = hostname.lower()
-        if lower_host.endswith(".internal") or lower_host in ("metadata.google.internal", "instance-data"):
-            return False, "Cloud metadata endpoint blocked"
-
-        infos = socket.getaddrinfo(hostname, None)
-        for info in infos:
-            ip = ipaddress.ip_address(info[4][0])
-            # Unconditionally block link-local (cloud metadata 169.254.x.x) and multicast
-            if ip.is_link_local or ip.is_multicast:
-                return False, f"Access to link-local address {ip} is blocked"
-            is_local = ip.is_private or ip.is_loopback or ip.is_reserved
-            if is_local and settings.ENVIRONMENT.lower() == "production":
-                return False, f"Access to internal address {ip} is blocked"
+        lower_host = hostname.lower().rstrip(".")
+        if lower_host.endswith(".internal") or lower_host == "instance-data":
+            return False, "Internal hostname is not allowed"
+        if aiohttp.helpers.is_ip_address(hostname) and not _address_allowed(hostname):
+            return False, "Outbound address is not allowed"
         return True, ""
-    except socket.gaierror:
-        return False, f"Cannot resolve hostname: {hostname}"
-    except Exception as e:
-        return False, f"URL validation failed: {e}"
+    except (TypeError, ValueError, UnicodeError):
+        return False, "Invalid URL"
 
 
 class URLRequestTool(BaseTool):
@@ -78,7 +85,8 @@ class URLRequestTool(BaseTool):
                     limit=100,
                     limit_per_host=10,
                     keepalive_timeout=30,
-                    enable_cleanup_closed=True
+                    enable_cleanup_closed=True,
+                    resolver=PublicAddressResolver(),
                 )
                 
                 headers = {
@@ -88,9 +96,11 @@ class URLRequestTool(BaseTool):
                 cls._shared_session = aiohttp.ClientSession(
                     timeout=timeout_obj,
                     headers=headers,
-                    connector=connector
+                    connector=connector,
+                    trust_env=False,
+                    cookie_jar=aiohttp.DummyCookieJar(),
                 )
-                print("Created shared HTTP session with connection pooling")
+                logger.info("Created shared HTTP session with connection pooling")
             
             return cls._shared_session
     
@@ -101,7 +111,7 @@ class URLRequestTool(BaseTool):
             if cls._shared_session and not cls._shared_session.closed:
                 await cls._shared_session.close()
                 cls._shared_session = None
-                print("Cleaned up shared HTTP session")
+                logger.info("Cleaned up shared HTTP session")
     
     @property
     def parameters_schema(self) -> Dict[str, Any]:
@@ -135,13 +145,6 @@ class URLRequestTool(BaseTool):
                     error="url parameter is required"
                 )
 
-            safe, reason = is_safe_url(url)
-            if not safe:
-                return ToolResult(
-                    success=False,
-                    error=f"Blocked URL: {reason}"
-                )
-
             session = await self._get_session()
             
             max_redirects = 3
@@ -155,7 +158,7 @@ class URLRequestTool(BaseTool):
                 resp = await session.get(current_url, allow_redirects=False)
                 if resp.status in (301, 302, 303, 307, 308):
                     location = resp.headers.get("Location")
-                    await resp.release()
+                    resp.release()
                     if not location:
                         break
                     from urllib.parse import urljoin

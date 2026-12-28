@@ -116,6 +116,7 @@ export function GlobalDocumentsTab() {
         id: uploadToast,
         description: err.message || 'Could not process document.',
       });
+      fetchDocuments();
     } finally {
       setIsUploading(false);
     }

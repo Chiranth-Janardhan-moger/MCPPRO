@@ -49,9 +49,9 @@ export default function UserProfile() {
     <div className="flex items-center justify-center">
       <Popover>
         <PopoverTrigger asChild>
-          <div className="cursor-pointer flex items-center justify-center">
+          <button type="button" aria-label="Account menu" className="cursor-pointer flex items-center justify-center rounded-full">
             <Avatar />
-          </div>
+          </button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-[90%] sm:w-[26rem] p-4">
           <div

@@ -65,131 +65,65 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   admin_emails: [],
 };
 
-import fs from 'fs';
-import path from 'path';
-
-// In-memory cache to minimize Supabase roundtrips on high-frequency chat streams
+// In-memory cache to minimize Supabase roundtrips on high-frequency chat streams.
 let cachedSettings: SystemSettings | null = null;
 let cacheExpiry = 0;
-const CACHE_TTL_MS = 30_000; // 30 seconds
+let settingsRead: Promise<SystemSettings> | null = null;
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes (writes update cache immediately)
+export const REDACTED_API_KEY = '***';
+export type SystemSettingsUpdate = Partial<Omit<SystemSettings, 'routing' | 'features'>> & {
+  routing?: Partial<RouterConfig>;
+  features?: Partial<FeatureFlags>;
+};
 
-function getBackupFilePath(): string {
-  return path.join(process.cwd(), '.system_settings_cache.json');
+async function readPersistedSettings(): Promise<Partial<SystemSettings>> {
+  const { data, error } = await supabaseAdmin()
+    .from('app_system_settings')
+    .select('value, updated_at, updated_by')
+    .eq('key', 'global')
+    .maybeSingle();
+  if (error) throw error;
+  return { ...data?.value, updated_at: data?.updated_at, updated_by: data?.updated_by };
 }
 
-function readLocalBackup(): Partial<SystemSettings> | null {
-  try {
-    const p = getBackupFilePath();
-    if (fs.existsSync(p)) {
-      const raw = fs.readFileSync(p, 'utf-8');
-      return JSON.parse(raw);
-    }
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
-function writeLocalBackup(settings: SystemSettings) {
-  try {
-    const p = getBackupFilePath();
-    fs.writeFileSync(p, JSON.stringify(settings, null, 2), 'utf-8');
-  } catch {
-    // ignore
-  }
-}
-
-/**
- * Fetch system settings with dual-layer fallback (Supabase -> Local persistent file -> Env defaults).
- */
-export async function getSystemSettings(forceRefresh = false): Promise<SystemSettings> {
-  const now = Date.now();
-  if (!forceRefresh && cachedSettings && now < cacheExpiry) {
-    return cachedSettings;
-  }
-
-  const localBackup = readLocalBackup();
-
-  try {
-    const supabase = supabaseAdmin();
-    const { data, error } = await supabase
-      .from('app_system_settings')
-      .select('value, updated_at, updated_by')
-      .eq('key', 'global')
-      .maybeSingle();
-
-    if (!error && data?.value) {
-      const merged: SystemSettings = {
-        api_keys: {
-          ...DEFAULT_SYSTEM_SETTINGS.api_keys,
-          ...(localBackup?.api_keys || {}),
-          ...(data.value.api_keys || {}),
-        },
-        default_model: data.value.default_model || localBackup?.default_model || DEFAULT_SYSTEM_SETTINGS.default_model,
-        routing: {
-          ...DEFAULT_SYSTEM_SETTINGS.routing,
-          ...(localBackup?.routing || {}),
-          ...(data.value.routing || {}),
-        },
-        features: {
-          ...DEFAULT_SYSTEM_SETTINGS.features,
-          ...(localBackup?.features || {}),
-          ...(data.value.features || {}),
-        },
-        admin_emails: Array.isArray(data.value.admin_emails)
-          ? data.value.admin_emails
-          : Array.isArray(localBackup?.admin_emails)
-          ? localBackup.admin_emails
-          : DEFAULT_SYSTEM_SETTINGS.admin_emails,
-        updated_at: data.updated_at || new Date().toISOString(),
-        updated_by: data.updated_by || 'admin',
-      };
-
-      writeLocalBackup(merged);
-      cachedSettings = merged;
-      cacheExpiry = now + CACHE_TTL_MS;
-      return merged;
-    }
-
-    if (error) {
-      console.warn('[admin-settings] Notice fetching settings from Supabase:', error.message);
-    }
-  } catch (err: any) {
-    console.warn('[admin-settings] Error connecting to Supabase settings:', err?.message);
-  }
-
-  // Resilient fallback to local backup merged with environment variables
-  const envDefaults = getDefaultWithEnv();
-  const fallbackSettings: SystemSettings = {
-    api_keys: {
-      ...envDefaults.api_keys,
-      ...(localBackup?.api_keys || {}),
-    },
-    default_model: localBackup?.default_model || envDefaults.default_model,
-    routing: {
-      ...envDefaults.routing,
-      ...(localBackup?.routing || {}),
-    },
-    features: {
-      ...envDefaults.features,
-      ...(localBackup?.features || {}),
-    },
-    admin_emails: Array.isArray(localBackup?.admin_emails) && localBackup.admin_emails.length > 0
-      ? localBackup.admin_emails
-      : envDefaults.admin_emails,
-    updated_at: localBackup?.updated_at || new Date().toISOString(),
-    updated_by: localBackup?.updated_by || 'local_cache',
+function combineSettings(persisted: Partial<SystemSettings>): SystemSettings {
+  const defaults = getDefaultWithEnv();
+  return {
+    ...defaults,
+    default_model: persisted.default_model || defaults.default_model,
+    admin_emails: persisted.admin_emails ?? defaults.admin_emails,
+    updated_at: persisted.updated_at,
+    updated_by: persisted.updated_by,
+    api_keys: { ...defaults.api_keys, ...persisted.api_keys },
+    routing: { ...defaults.routing, ...persisted.routing },
+    features: { ...defaults.features, ...persisted.features },
   };
+}
 
-  cachedSettings = fallbackSettings;
-  cacheExpiry = now + CACHE_TTL_MS;
-  return fallbackSettings;
+export async function getSystemSettings(forceRefresh = false): Promise<SystemSettings> {
+  if (!forceRefresh && cachedSettings && Date.now() < cacheExpiry) return cachedSettings;
+  if (settingsRead) return settingsRead;
+
+  const read = readPersistedSettings()
+    .then((persisted) => ({ settings: combineSettings(persisted), ttl: CACHE_TTL_MS }))
+    .catch(() => ({ settings: getDefaultWithEnv(), ttl: 5_000 }))
+    .then(({ settings, ttl }) => {
+      // A committed admin write can supersede an older read in flight.
+      if (settingsRead !== read) return cachedSettings ?? settings;
+      cachedSettings = settings;
+      cacheExpiry = Date.now() + ttl;
+      settingsRead = null;
+      return settings;
+    });
+  settingsRead = read;
+  return read;
 }
 
 function getDefaultWithEnv(): SystemSettings {
   return {
     ...DEFAULT_SYSTEM_SETTINGS,
     api_keys: {
+      ...DEFAULT_SYSTEM_SETTINGS.api_keys,
       openai: process.env.OPENAI_API_KEY || '',
       anthropic: process.env.ANTHROPIC_API_KEY || '',
       google: process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY || '',
@@ -207,26 +141,30 @@ function getDefaultWithEnv(): SystemSettings {
   };
 }
 
-/**
- * Save updated system settings to Supabase and persistent local cache.
- */
 export async function updateSystemSettings(
-  updates: Partial<SystemSettings>,
+  updates: SystemSettingsUpdate,
   updatedByEmail?: string
 ): Promise<{ success: boolean; settings?: SystemSettings; error?: string }> {
   try {
-    const current = await getSystemSettings(true);
-    const updated: SystemSettings = {
+    // Do not use the env fallback as the base for a durable write.
+    const current = await readPersistedSettings();
+    const { api_key: routerKey, ...routing } = updates.routing ?? {};
+    const updated: Partial<SystemSettings> = {
+      ...current,
       api_keys: {
         ...current.api_keys,
-        ...(updates.api_keys || {}),
+        ...Object.fromEntries(Object.entries(updates.api_keys ?? {}).filter(([, value]) =>
+          typeof value === 'string' && value !== REDACTED_API_KEY)),
       },
       default_model: updates.default_model || current.default_model,
       routing: {
+        ...DEFAULT_SYSTEM_SETTINGS.routing,
         ...current.routing,
-        ...(updates.routing || {}),
+        ...routing,
+        ...(routerKey !== undefined && routerKey !== REDACTED_API_KEY ? { api_key: routerKey } : {}),
       },
       features: {
+        ...DEFAULT_SYSTEM_SETTINGS.features,
         ...current.features,
         ...(updates.features || {}),
       },
@@ -235,32 +173,17 @@ export async function updateSystemSettings(
       updated_by: updatedByEmail || 'admin',
     };
 
-    // 1. Immediately persist to local disk backup
-    writeLocalBackup(updated);
+    const { error } = await supabaseAdmin().from('app_system_settings').upsert({
+      key: 'global', value: updated, updated_at: updated.updated_at, updated_by: updated.updated_by,
+    });
+    if (error) throw error;
 
-    // 2. Persist to Supabase database
-    try {
-      const supabase = supabaseAdmin();
-      const { error } = await supabase.from('app_system_settings').upsert({
-        key: 'global',
-        value: updated,
-        updated_at: updated.updated_at,
-        updated_by: updated.updated_by,
-      });
-
-      if (error) {
-        console.warn('[admin-settings] Supabase table notice:', error.message);
-      }
-    } catch (dbErr: any) {
-      console.warn('[admin-settings] Supabase upsert notice:', dbErr?.message);
-    }
-
-    cachedSettings = updated;
+    settingsRead = null;
+    cachedSettings = combineSettings(updated);
     cacheExpiry = Date.now() + CACHE_TTL_MS;
-    return { success: true, settings: updated };
-  } catch (err: any) {
-    console.error('[admin-settings] Update error:', err);
-    return { success: false, error: err?.message || 'Failed to update settings' };
+    return { success: true, settings: cachedSettings };
+  } catch {
+    return { success: false, error: 'Settings could not be saved to the database.' };
   }
 }
 

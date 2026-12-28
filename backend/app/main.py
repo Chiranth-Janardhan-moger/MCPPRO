@@ -3,13 +3,51 @@ import asyncio
 import logging
 import platform
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.datastructures import Headers
+from starlette.responses import JSONResponse, Response
 
+from app.api.v1.endpoints.documents import MAX_UPLOAD_BYTES
 from app.api.v1.router import api_router
 from app.config.settings import settings
 
 logger = logging.getLogger(__name__)
+
+
+class LimitDocumentUploadBody:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (
+            scope["type"] != "http"
+            or scope["method"] != "POST"
+            or scope["path"].rstrip("/") not in {"/documents/upload", "/api/v1/documents/upload"}
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        # Allow bounded space for multipart framing and the ownership fields.
+        limit = MAX_UPLOAD_BYTES + 64 * 1024
+        detail = "Upload request is too large"
+        length = Headers(scope=scope).get("content-length")
+        if length and length.isascii() and length.isdecimal() and int(length) > limit:
+            await JSONResponse({"detail": detail}, status_code=413)(scope, receive, send)
+            return
+
+        received = 0
+
+        async def bounded_receive():
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > limit:
+                raise HTTPException(status_code=413, detail=detail)
+            return message
+
+        await self.app(scope, bounded_receive, send)
+
 
 # FastMCP Streamable-HTTP sub-application integration
 try:
@@ -54,6 +92,7 @@ app = FastAPI(
 
 # CORS: wildcard origins combined with credentials is invalid and unsafe.
 # Allowed origins are configurable via the CORS_ORIGINS setting (comma-separated).
+app.add_middleware(LimitDocumentUploadBody)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -84,6 +123,11 @@ async def root():
 @app.get("/health")
 async def health():
     return {"status": "healthy"}
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return Response(status_code=204)
 
 
 @app.get("/api/v1/mcp-status")

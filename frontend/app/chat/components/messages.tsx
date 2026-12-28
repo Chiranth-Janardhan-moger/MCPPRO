@@ -9,13 +9,22 @@ import { ToolResultDisplay } from "./tool-result-display";
 interface MessagesProps {
   isLoading: boolean;
   messages: Message[];
+  addToolResult?: (params: { toolCallId: string; result: unknown }) => void;
 }
 
 function PureMessages({
   isLoading,
   messages,
+  addToolResult,
 }: MessagesProps) {
   const [messagesContainerRef, messagesEndRef] = useScrollToBottom(messages);
+  const lastMessage = messages[messages.length - 1];
+  const awaitingWeatherPermission = Boolean(
+    lastMessage?.role === 'assistant' &&
+      lastMessage?.toolInvocations?.some(
+        (t) => t.toolName === 'requestLocalWeather' && t.state !== 'result'
+      )
+  );
 
   return (
     <div
@@ -27,13 +36,15 @@ function PureMessages({
           key={message.id || index}
           message={message}
           isLoading={isLoading && index === messages.length - 1}
+          addToolResult={addToolResult}
         />
       ))}
 
       {isLoading &&
-        (messages[messages.length - 1]?.role === 'user' ||
-          (messages[messages.length - 1]?.role === 'assistant' &&
-            !messages[messages.length - 1]?.content)) && <ThinkingMessage />}
+        !awaitingWeatherPermission &&
+        (lastMessage?.role === 'user' ||
+          (lastMessage?.role === 'assistant' &&
+            !lastMessage?.content)) && <ThinkingMessage />}
 
       <div ref={messagesEndRef as React.RefObject<HTMLDivElement>} />
     </div>
