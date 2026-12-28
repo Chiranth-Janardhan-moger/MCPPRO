@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agentic RAG — Interactive Explorer</title>
+  <style>
+    :root {
+      --paper: #faf7f2;
+      --paper-2: #f3eee5;
+      --card: #fffdf9;
+      --ink: #1c1917;
+      --ink-soft: #44403c;
+      --ink-muted: #78716c;
+      --rule: #d6cfc2;
+      --rule-strong: #b8aea0;
+      --accent: #c24829;
+      --accent-soft: rgba(194, 72, 41, 0.11);
+      --teal: #276765;
+      --teal-soft: rgba(39, 103, 101, 0.11);
+      --slate: #475569;
+      --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Times New Roman", serif;
+      --sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--serif);
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.03;
+      background-image: radial-gradient(#1c1917 0.7px, transparent 0.7px);
+      background-size: 6px 6px;
+      z-index: 0;
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 26px 26px 60px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Minimal editorial header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .brand h1 {
+      font-family: var(--serif);
+      font-size: clamp(1.7rem, 2.8vw, 2.2rem);
+      font-weight: 500;
+      letter-spacing: -0.025em;
+      line-height: 1.05;
+    }
+    .brand h1 em { font-style: italic; }
+
+    .nav-pills {
+      display: inline-flex;
+      flex-wrap: wrap;
+      border: 1px solid var(--rule-strong);
+      border-radius: 5px;
+      overflow: hidden;
+      background: var(--card);
+      font-family: var(--sans);
+    }
+    .nav-pill {
+      border: 0;
+      background: transparent;
+      color: var(--ink-soft);
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 14px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-pill + .nav-pill { border-left: 1px solid var(--rule); }
+    .nav-pill:hover { background: var(--paper-2); color: var(--ink); }
+    .nav-pill.active { background: var(--ink); color: var(--paper); }
+
+    .link-btn {
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .link-btn:hover { text-decoration: underline; }
+
+    .view { display: none; flex-direction: column; gap: 18px; animation: fadeIn 0.25s ease; }
+    .view.active { display: flex; }
+
+    @keyframes fadeIn {
+      from { opacity: 0.45; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 22px;
+      box-shadow: 0 18px 46px rgba(28, 25, 23, 0.05);
+    }
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .card h2 {
+      font-family: var(--serif);
+      font-size: 1.65rem;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+    }
+    .card h2 em { font-style: italic; }
+
+    /* Symmetric 3-scenario selector */
+    .scenarios {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      font-family: var(--sans);
+    }
+
+    .scenario-btn {
+      text-align: left;
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 13px 16px;
+      cursor: pointer;
+      color: var(--ink);
+      transition: all 0.18s ease;
+      position: relative;
+    }
+    .scenario-btn:hover { border-color: var(--rule-strong); transform: translateY(-1px); }
+    .scenario-btn.active {
+      border-color: var(--accent);
+      background: var(--card);
+      box-shadow: inset 0 3px 0 var(--accent), 0 8px 22px rgba(194, 72, 41, 0.08);
+    }
+
+    .scenario-tag {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 3px;
+      display: inline-block;
+      margin-bottom: 6px;
+    }
+    .tag-direct { background: rgba(71, 85, 105, 0.1); color: var(--slate); }
+    .tag-rag { background: var(--teal-soft); color: var(--teal); }
+    .tag-mcp { background: var(--accent-soft); color: var(--accent); }
+
+    .scenario-title { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+    .scenario-query {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--ink-muted);
+      margin-top: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Main Interactive Stage */
+    .stage-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(300px, 0.85fr);
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .canvas-panel {
+      background: var(--card);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 16px;
+      box-shadow: 0 18px 46px rgba(28, 25, 23, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .svg-wrap {
+      width: 100%;
+      background-color: var(--paper);
+      background-image: radial-gradient(rgba(28, 25, 23, 0.09) 1px, transparent 1px);
+      background-size: 20px 20px;
+      border: 1px solid var(--rule);
+      border-radius: 5px;
+      padding: 10px 6px;
+    }
+
+    svg#pipelineSvg {
+      width: 100%;
+      height: auto;
+      display: block;
+      overflow: visible;
+    }
+
+    .edge-base {
+      fill: none;
+      stroke: #cfc7b8;
+      stroke-width: 1.75;
+      stroke-dasharray: 4 5;
+    }
+
+    .edge-label {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      fill: var(--ink-muted);
+      text-anchor: middle;
+      letter-spacing: 0.03em;
+    }
+
+    .edge-flow {
+      fill: none;
+      stroke-width: 2.8;
+      stroke-linecap: round;
+      stroke-dasharray: 10 9;
+      opacity: 0;
+      transition: opacity 0.25s;
+    }
+    .edge-flow.active { opacity: 1; animation: dashFlow 0.82s linear infinite; }
+    .edge-flow.done { opacity: 0.55; stroke-dasharray: none; }
+
+    @keyframes dashFlow {
+      from { stroke-dashoffset: 38; }
+      to { stroke-dashoffset: 0; }
+    }
+
+    .node-shadow { fill: #e6dfd2; }
+    .node-box {
+      fill: var(--card);
+      stroke: var(--rule-strong);
+      stroke-width: 1.4;
+      rx: 7;
+      ry: 7;
+      transition: all 0.25s ease;
+    }
+    .node-icon-bg { fill: var(--paper-2); transition: fill 0.25s ease; }
+    .node-icon { stroke: var(--ink-soft); stroke-width: 1.7; fill: none; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.25s ease; }
+
+    .node-group.active .node-box {
+      stroke: var(--node-color, var(--accent));
+      stroke-width: 2.2;
+      fill: #fffaf5;
+      filter: drop-shadow(0 8px 18px rgba(194, 72, 41, 0.22));
+    }
+    .node-group.active .node-icon-bg { fill: var(--node-soft, var(--accent-soft)); }
+    .node-group.active .node-icon { stroke: var(--node-color, var(--accent)); }
+    .node-group.active .pulse-ring { animation: ringPulse 1.4s ease-out infinite; }
+    .node-group.done .node-box { stroke: var(--teal); stroke-width: 1.6; }
+    .node-group.done .node-icon-bg { fill: var(--teal-soft); }
+    .node-group.done .node-icon { stroke: var(--teal); }
+
+    .pulse-ring {
+      fill: none;
+      stroke: var(--node-color, var(--accent));
+      stroke-width: 1.8;
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    @keyframes ringPulse {
+      0% { opacity: 0.7; transform: scale(0.98); }
+      100% { opacity: 0; transform: scale(1.1); }
+    }
+
+    .node-kicker {
+      fill: var(--ink-muted);
+      font-family: var(--mono);
+      font-size: 8.5px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      text-anchor: middle;
+    }
+    .node-label {
+      fill: var(--ink);
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 700;
+      text-anchor: middle;
+    }
+    .node-sub {
+      fill: var(--ink-muted);
+      font-family: var(--mono);
+      font-size: 9.5px;
+      text-anchor: middle;
+    }
+
+    .loop-badge {
+      fill: var(--card);
+      stroke: var(--accent);
+      stroke-width: 1.3;
+      rx: 12;
+      ry: 12;
+      opacity: 0;
+      transition: opacity 0.25s;
+    }
+    .loop-badge.show { opacity: 1; }
+
+    /* Playback bar */
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+      background: var(--paper);
+      font-family: var(--sans);
+    }
+    .ctrl-group { display: flex; align-items: center; gap: 6px; }
+
+    .btn {
+      border: 1px solid var(--rule-strong);
+      background: var(--card);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 13px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn:hover { border-color: var(--ink); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #a83b1f; border-color: #a83b1f; }
+
+    .speed-group {
+      display: inline-flex;
+      border: 1px solid var(--rule-strong);
+      border-radius: 5px;
+      overflow: hidden;
+      background: var(--card);
+    }
+    .speed-btn {
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 5px 8px;
+      cursor: pointer;
+    }
+    .speed-btn + .speed-btn { border-left: 1px solid var(--rule); }
+    .speed-btn.active { background: var(--ink); color: var(--paper); }
+
+    .progress-track {
+      flex: 1;
+      min-width: 90px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--paper-2);
+      overflow: hidden;
+    }
+    .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.3s ease; }
+
+    /* Telemetry counters */
+    .telemetry {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      font-family: var(--sans);
+    }
+    .metric {
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-radius: 5px;
+      padding: 10px 12px;
+      text-align: center;
+    }
+    .metric-k { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--ink-muted); font-weight: 700; }
+    .metric-v { font-family: var(--mono); font-size: 1.18rem; font-weight: 700; margin-top: 2px; color: var(--ink); }
+
+    /* Side Inspector */
+    .inspector {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      background: var(--card);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 18px;
+      box-shadow: 0 18px 46px rgba(28, 25, 23, 0.05);
+      font-family: var(--sans);
+    }
+
+    .step-chip {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      padding: 3px 8px;
+      border-radius: 3px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      width: fit-content;
+    }
+    .inspector h3 {
+      font-family: var(--serif);
+      font-size: 1.32rem;
+      font-weight: 500;
+      letter-spacing: -0.015em;
+    }
+
+    .morph-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .morph-box {
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-left: 3px solid var(--accent);
+      border-radius: 4px;
+      padding: 13px;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      min-height: 150px;
+      color: var(--ink-soft);
+    }
+    .morph-anim { animation: morphIn 0.28s ease; }
+    @keyframes morphIn {
+      from { opacity: 0.2; transform: translateX(6px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    .stack-row { display: flex; gap: 4px; flex-wrap: wrap; font-family: var(--mono); font-size: 10px; }
+    .tok-pill { padding: 3px 8px; border-radius: 3px; font-weight: 700; }
+    .tok-s { background: var(--paper-2); color: var(--ink-soft); border: 1px solid var(--rule); }
+    .tok-q { background: rgba(28, 25, 23, 0.09); color: var(--ink); }
+    .tok-c { background: var(--accent-soft); color: var(--accent); }
+    .tok-a { background: var(--teal-soft); color: var(--teal); }
+
+    .timeline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--rule);
+    }
+    .tl-dot {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--rule);
+      background: var(--paper);
+      color: var(--ink-muted);
+      cursor: pointer;
+    }
+    .tl-dot.done { border-color: var(--teal); color: var(--teal); }
+    .tl-dot.active { border-color: var(--accent); background: var(--accent); color: #fff; }
+
+    /* Cost Simulator */
+    .formula {
+      font-family: var(--mono);
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-left: 3px solid var(--accent);
+      border-radius: 4px;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+    }
+    .sim-grid { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 18px; font-family: var(--sans); }
+    .slider-row { display: flex; flex-direction: column; gap: 5px; margin-bottom: 15px; font-size: 12px; font-weight: 600; }
+    .slider-head { display: flex; justify-content: space-between; color: var(--ink-soft); }
+    .slider-head code { font-family: var(--mono); color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+    .cost-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    .cost-stat { background: var(--paper); border: 1px solid var(--rule); border-radius: 5px; padding: 13px; }
+    .cost-stat .val { font-family: var(--mono); font-size: 26px; font-weight: 700; margin-top: 2px; }
+
+    .replay-matrix { display: flex; flex-direction: column; gap: 7px; }
+    .matrix-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 74px; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; }
+    .matrix-bar { display: flex; gap: 2px; height: 22px; background: var(--paper); border: 1px solid var(--rule); border-radius: 4px; padding: 2px; }
+    .m-seg { border-radius: 2px; }
+
+    /* Tenant Isolation */
+    .tenant-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, 0.7fr); gap: 18px; font-family: var(--sans); }
+    .mode-switch { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: 5px; overflow: hidden; background: var(--card); }
+    .mode-btn { border: 0; background: transparent; color: var(--ink-soft); font-size: 12px; font-weight: 600; padding: 6px 12px; cursor: pointer; }
+    .mode-btn + .mode-btn { border-left: 1px solid var(--rule); }
+    .mode-btn.active { background: var(--ink); color: var(--paper); }
+
+    .chunk-field {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 6px;
+      padding: 14px;
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+    }
+    .vec-cell {
+      aspect-ratio: 1;
+      border-radius: 4px;
+      background: var(--paper-2);
+      transition: all 0.25s ease;
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 700;
+      color: transparent;
+    }
+    .vec-cell.other { background: rgba(194, 72, 41, 0.25); }
+    .vec-cell.other.masked { opacity: 0.2; background: var(--rule); transform: scale(0.84); }
+    .vec-cell.owned { background: rgba(39, 103, 101, 0.3); color: #134e4a; }
+    .vec-cell.hit { background: var(--teal); color: #fff; transform: scale(1.08); }
+    .vec-cell.distractor-top { background: var(--accent); color: #fff; transform: scale(1.06); }
+
+    /* Cache Race */
+    .race-lane { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 15px; margin-bottom: 12px; font-family: var(--sans); }
+    .race-stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; }
+    .race-stage { padding: 9px 6px; border-radius: 4px; background: var(--card); border: 1px solid var(--rule); text-align: center; font-size: 11px; font-weight: 600; color: var(--ink-muted); }
+    .race-stage.active { border-color: var(--accent); color: var(--accent); }
+    .race-stage.done { border-color: var(--teal); color: var(--teal); background: var(--teal-soft); }
+    .race-stage.skipped { opacity: 0.4; text-decoration: line-through; }
+    .race-bar-wrap { height: 8px; background: var(--paper-2); border-radius: 999px; margin-top: 10px; overflow: hidden; }
+    .race-bar { height: 100%; width: 0%; border-radius: 999px; }
+
+    .bench-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; font-family: var(--sans); }
+    .bench-card { background: var(--paper); border: 1px solid var(--rule); border-radius: 5px; padding: 14px; }
+    .bench-card .num { font-family: var(--mono); font-size: 19px; font-weight: 700; margin-top: 4px; }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--ink-muted); margin-top: 10px; font-family: var(--sans); }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+    @media (max-width: 1000px) {
+      .stage-grid, .sim-grid, .tenant-grid { grid-template-columns: 1fr; }
+      .bench-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 640px) {
+      .app { padding: 16px 14px 44px; }
+      .nav-pills { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+      .nav-pill + .nav-pill { border-left: 0; }
+      .nav-pill:nth-child(even) { border-left: 1px solid var(--rule); }
+      .nav-pill:nth-child(n+3) { border-top: 1px solid var(--rule); }
+      .scenarios, .bench-grid { grid-template-columns: 1fr; }
+      .telemetry, .cost-bars, .race-stages { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <a class="link-btn" href="./index.html" style="display:inline-block; margin-bottom:2px; font-size:11px; color:var(--ink-muted);">&larr; Visualizers</a>
+        <h1><em>Agentic</em> RAG</h1>
+      </div>
+
+      <nav class="nav-pills" aria-label="Views">
+        <button class="nav-pill active" data-view="pipeline">Loop &amp; MCP</button>
+        <button class="nav-pill" data-view="cost">Token Math</button>
+        <button class="nav-pill" data-view="tenant">Tenant Isolation</button>
+        <button class="nav-pill" data-view="cache">Cache &amp; Metrics</button>
+      </nav>
+
+      <a class="link-btn" href="./looped-transformers.html">Looped transformers &rarr;</a>
+    </header>
+
+    <!-- VIEW 1: PIPELINE -->
+    <section class="view active" id="view-pipeline">
+      <div class="scenarios" id="scenarioBar"></div>
+
+      <div class="stage-grid">
+        <div class="canvas-panel">
+          <div class="svg-wrap">
+            <svg id="pipelineSvg" viewBox="0 -42 920 448" role="img" aria-label="Agentic RAG with Database loop, Online Content loop, and MCP connection">
+              <defs>
+                <marker id="arrowInk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#1c1917" /></marker>
+                <marker id="arrowAccent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#c24829" /></marker>
+                <marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#276765" /></marker>
+                <marker id="arrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#b8aea0" /></marker>
+              </defs>
+
+              <!-- Base architectural edges -->
+              <path class="edge-base" d="M 160 141 L 196 141" />
+              <path class="edge-base" d="M 338 141 L 414 141" />
+              <path class="edge-base" d="M 578 134 L 736 134" />
+              <!-- Fast-path top arch -->
+              <path class="edge-base" d="M 267 98 C 320 -42, 748 -42, 812 98" />
+              <!-- Overhead Agent Loop self-loop -->
+              <path class="edge-base" marker-end="url(#arrowMuted)" d="M 544 98 C 544 48, 448 48, 448 98" />
+              <path fill="none" stroke="#c24829" stroke-width="1.2" opacity="0.16" d="M 538 98 C 538 56, 454 56, 454 98" />
+              <!-- Agent -> MCP bus -> DB & Online -->
+              <path class="edge-base" d="M 496 184 L 496 218" />
+              <path class="edge-base" d="M 383 246 L 383 286" />
+              <path class="edge-base" d="M 609 246 L 609 286" />
+              <!-- DB Loop return curve (teal) -->
+              <path class="edge-base" d="M 298 329 C 242 316, 256 202, 414 162" />
+              <!-- Online Content Loop return curve (terracotta) -->
+              <path class="edge-base" d="M 656 286 C 686 232, 686 196, 578 162" />
+              <!-- LLM -> Cited Answer -->
+              <path class="edge-base" d="M 812 184 L 812 286" />
+
+              <!-- Edge micro-labels -->
+              <text class="edge-label" x="540" y="-19">0ms fast-path</text>
+              <text class="edge-label" x="228" y="252" style="fill:#276765; font-weight:700">DB LOOP</text>
+              <text class="edge-label" x="703" y="220" style="fill:#c24829; font-weight:700">WEB LOOP</text>
+              <text class="edge-label" x="844" y="239">stream</text>
+
+              <!-- Active animated overlays -->
+              <path id="f-user-router" class="edge-flow" stroke="#1c1917" marker-end="url(#arrowInk)" d="M 160 141 L 196 141" />
+              <path id="f-router-direct" class="edge-flow" stroke="#1c1917" marker-end="url(#arrowInk)" d="M 267 98 C 320 -42, 748 -42, 812 98" />
+              <path id="f-router-agent" class="edge-flow" stroke="#1c1917" marker-end="url(#arrowInk)" d="M 338 141 L 414 141" />
+              <path id="f-agent-self" class="edge-flow" stroke="#c24829" marker-end="url(#arrowAccent)" d="M 544 98 C 544 48, 448 48, 448 98" />
+              <path id="f-agent-mcp" class="edge-flow" stroke="#1c1917" marker-end="url(#arrowInk)" d="M 496 184 L 496 218" />
+              <path id="f-mcp-db" class="edge-flow" stroke="#276765" marker-end="url(#arrowTeal)" d="M 383 246 L 383 286" />
+              <path id="f-mcp-web" class="edge-flow" stroke="#c24829" marker-end="url(#arrowAccent)" d="M 609 246 L 609 286" />
+              <path id="f-db-agent" class="edge-flow" stroke="#276765" marker-end="url(#arrowTeal)" d="M 298 329 C 242 316, 256 202, 414 162" />
+              <path id="f-web-agent" class="edge-flow" stroke="#c24829" marker-end="url(#arrowAccent)" d="M 656 286 C 686 232, 686 196, 578 162" />
+              <path id="f-agent-llm" class="edge-flow" stroke="#1c1917" marker-end="url(#arrowInk)" d="M 578 134 L 736 134" />
+              <path id="f-llm-out" class="edge-flow" stroke="#276765" marker-end="url(#arrowTeal)" d="M 812 184 L 812 286" />
+
+              <!-- Overhead Loop Pill -->
+              <rect id="loopPill" class="loop-badge" x="430" y="18" width="132" height="22" rx="11" ry="11" />
+              <text id="loopPillText" x="496" y="33" text-anchor="middle" fill="#c24829" font-family="var(--mono)" font-size="9.2" font-weight="700" opacity="0">LOOP 1/3 · DB</text>
+
+              <!-- TOP ROW: User -> Router -> Agent Loop -> Frontier LLM -->
+              <g class="node-group" id="n-user" style="--node-color:#1c1917; --node-soft:rgba(28,25,23,0.08)">
+                <rect class="node-shadow" x="28" y="102" width="136" height="86" rx="7" />
+                <rect class="pulse-ring" x="24" y="98" width="136" height="86" rx="8" />
+                <rect class="node-box" x="24" y="98" width="136" height="86" />
+                <circle class="node-icon-bg" cx="92" cy="119" r="11" />
+                <path class="node-icon" d="M87.5 123.5 a4.5 4.5 0 0 1 9 0 M92 117 a2.3 2.3 0 1 0 0.01 0" />
+                <text class="node-kicker" x="92" y="142">Client</text>
+                <text class="node-label" x="92" y="158">User Query</text>
+                <text class="node-sub" x="92" y="173">POST /api/chat</text>
+              </g>
+
+              <g class="node-group" id="n-router" style="--node-color:#1c1917; --node-soft:rgba(28,25,23,0.08)">
+                <rect class="node-shadow" x="200" y="102" width="142" height="86" rx="7" />
+                <rect class="pulse-ring" x="196" y="98" width="142" height="86" rx="8" />
+                <rect class="node-box" x="196" y="98" width="142" height="86" />
+                <circle class="node-icon-bg" cx="267" cy="119" r="11" />
+                <path class="node-icon" d="M261 119 h12 M267 113 l6 6 l-6 6" />
+                <text class="node-kicker" x="267" y="142">Intent</text>
+                <text class="node-label" x="267" y="158">Context Router</text>
+                <text class="node-sub" x="267" y="173">0ms / classifier</text>
+              </g>
+
+              <g class="node-group" id="n-agent" style="--node-color:#c24829; --node-soft:rgba(194,72,41,0.12)">
+                <rect class="node-shadow" x="418" y="102" width="164" height="86" rx="7" />
+                <rect class="pulse-ring" x="414" y="98" width="164" height="86" rx="8" />
+                <rect class="node-box" x="414" y="98" width="164" height="86" />
+                <circle class="node-icon-bg" cx="496" cy="119" r="11" />
+                <path class="node-icon" d="M490.5 119 a5.5 5.5 0 1 1 2 4.2 M490.5 115.5 v3.5 h3.5" />
+                <text class="node-kicker" x="496" y="142">Orchestrator</text>
+                <text class="node-label" x="496" y="158">Agent Loop</text>
+                <text class="node-sub" x="496" y="173">plan · check · verify</text>
+              </g>
+
+              <g class="node-group" id="n-llm" style="--node-color:#1c1917; --node-soft:rgba(28,25,23,0.08)">
+                <rect class="node-shadow" x="740" y="102" width="152" height="86" rx="7" />
+                <rect class="pulse-ring" x="736" y="98" width="152" height="86" rx="8" />
+                <rect class="node-box" x="736" y="98" width="152" height="86" />
+                <circle class="node-icon-bg" cx="812" cy="119" r="11" />
+                <path class="node-icon" d="M812 112.5 l1.8 4.7 l4.7 1.8 l-4.7 1.8 l-1.8 4.7 l-1.8 -4.7 l-4.7 -1.8 l4.7 -1.8 z" />
+                <text class="node-kicker" x="812" y="142">Synthesis</text>
+                <text class="node-label" x="812" y="158">Frontier LLM</text>
+                <text class="node-sub" x="812" y="173">Gemini / Llama</text>
+              </g>
+
+              <!-- MCP CONNECTION BUS -->
+              <g class="node-group" id="n-mcp" style="--node-color:#1c1917; --node-soft:rgba(28,25,23,0.08)">
+                <rect class="node-shadow" x="345" y="221" width="308" height="28" rx="14" />
+                <rect class="pulse-ring" x="342" y="218" width="308" height="28" rx="14" />
+                <rect class="node-box" x="342" y="218" width="308" height="28" style="rx:14; ry:14" />
+                <circle cx="364" cy="232" r="3.5" fill="#276765" />
+                <circle cx="628" cy="232" r="3.5" fill="#c24829" />
+                <text x="496" y="236" text-anchor="middle" fill="#1c1917" font-family="var(--mono)" font-size="10.2" font-weight="700" letter-spacing="0.05em">MCP CONNECTION · BEARER JSON-RPC</text>
+              </g>
+
+              <!-- BOTTOM ROW: Vector Database | Online Content | Cited Answer -->
+              <g class="node-group" id="n-db" style="--node-color:#276765; --node-soft:rgba(39,103,101,0.12)">
+                <rect class="node-shadow" x="302" y="290" width="170" height="86" rx="7" />
+                <rect class="pulse-ring" x="298" y="286" width="170" height="86" rx="8" />
+                <rect class="node-box" x="298" y="286" width="170" height="86" />
+                <circle class="node-icon-bg" cx="383" cy="307" r="11" />
+                <path class="node-icon" d="M376 303 c0 -2 14 -2 14 0 c0 2 -14 2 -14 0 z M376 303 v8 c0 2 14 2 14 0 v-8" />
+                <text class="node-kicker" x="383" y="330">Private Docs</text>
+                <text class="node-label" x="383" y="346">Vector Database</text>
+                <text class="node-sub" x="383" y="361">Qdrant · tenant prefilter</text>
+              </g>
+
+              <g class="node-group" id="n-web" style="--node-color:#c24829; --node-soft:rgba(194,72,41,0.12)">
+                <rect class="node-shadow" x="528" y="290" width="170" height="86" rx="7" />
+                <rect class="pulse-ring" x="524" y="286" width="170" height="86" rx="8" />
+                <rect class="node-box" x="524" y="286" width="170" height="86" />
+                <circle class="node-icon-bg" cx="609" cy="307" r="11" />
+                <path class="node-icon" d="M609 301 a6 6 0 1 0 0.01 0 M603 307 h12 M609 301 c-2.2 2.2 -2.2 9.8 0 12 M609 301 c2.2 2.2 2.2 9.8 0 12" />
+                <text class="node-kicker" x="609" y="330">Live Web</text>
+                <text class="node-label" x="609" y="346">Online Content</text>
+                <text class="node-sub" x="609" y="361">Tavily search · realtime</text>
+              </g>
+
+              <g class="node-group" id="n-out" style="--node-color:#276765; --node-soft:rgba(39,103,101,0.12)">
+                <rect class="node-shadow" x="740" y="290" width="152" height="86" rx="7" />
+                <rect class="pulse-ring" x="736" y="286" width="152" height="86" rx="8" />
+                <rect class="node-box" x="736" y="286" width="152" height="86" />
+                <circle class="node-icon-bg" cx="812" cy="307" r="11" />
+                <path class="node-icon" d="M806 307 l4 4 l8 -8" />
+                <text class="node-kicker" x="812" y="330">Output</text>
+                <text class="node-label" x="812" y="346">Cited Answer</text>
+                <text class="node-sub" x="812" y="361">DB + web sources</text>
+              </g>
+
+              <!-- Moving data bead -->
+              <g id="packet" opacity="0">
+                <circle id="packetHalo" r="11" fill="#c24829" opacity="0.2" />
+                <circle id="packetCore" r="5.5" fill="#fffdf9" stroke="#c24829" stroke-width="2.6" />
+              </g>
+            </svg>
+            <div class="legend" style="justify-content:center; gap:6px 14px; margin:8px 0 2px; font-family:var(--mono); font-size:10px;">
+              <span><i class="dot" style="background:var(--teal)"></i>Database Loop (Vector DB)</span>
+              <span><i class="dot" style="background:var(--accent)"></i>Online Content Loop (Live Web)</span>
+              <span><i class="dot" style="background:var(--ink)"></i>MCP Connection / Direct</span>
+            </div>
+          </div>
+
+          <div class="controls">
+            <div class="ctrl-group">
+              <button class="btn btn-primary" id="playBtn">Play</button>
+              <button class="btn" id="prevBtn">Prev</button>
+              <button class="btn" id="nextBtn">Step</button>
+              <button class="btn" id="resetBtn">Reset</button>
+            </div>
+            <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+            <div class="speed-group" aria-label="Speed">
+              <button class="speed-btn" data-speed="0.6">0.5x</button>
+              <button class="speed-btn active" data-speed="1">1x</button>
+              <button class="speed-btn" data-speed="2">2x</button>
+            </div>
+          </div>
+
+          <div class="telemetry">
+            <div class="metric"><div class="metric-k">Calls (T)</div><div class="metric-v" id="mCalls">0</div></div>
+            <div class="metric"><div class="metric-k">Loops</div><div class="metric-v" style="color:var(--accent)" id="mLoops">0</div></div>
+            <div class="metric"><div class="metric-k">Tokens</div><div class="metric-v" id="mTokens">0</div></div>
+            <div class="metric"><div class="metric-k">Time</div><div class="metric-v" style="color:var(--teal)" id="mTime">0 ms</div></div>
+          </div>
+        </div>
+
+        <aside class="inspector">
+          <div class="step-chip" id="stepChip">STEP 1</div>
+          <h3 id="stepTitle">User Query</h3>
+
+          <div>
+            <div class="morph-label"><span>Payload</span><span id="morphStage">RAW</span></div>
+            <div class="morph-box" id="morphBox"></div>
+          </div>
+
+          <div>
+            <div class="morph-label"><span>Context Stack</span><span id="stackNote">S + Q</span></div>
+            <div class="stack-row" id="replayStack"></div>
+          </div>
+
+          <div class="timeline" id="timelineDots"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 2: TOKEN REPLAY MATH -->
+    <section class="view" id="view-cost">
+      <div class="card">
+        <div class="card-header"><h2><em>Token</em> Replay Cost</h2></div>
+        <div class="formula">Input = T(|S| + |Q|) + SUM(i=1..T-1) (T - i)(|A_i| + |C_i|)</div>
+
+        <div class="sim-grid">
+          <div style="background:var(--paper); border:1px solid var(--rule); border-radius:6px; padding:16px;">
+            <div class="slider-row"><div class="slider-head"><span>Calls (T)</span><code id="lblT">4</code></div><input type="range" id="slT" min="1" max="8" value="4" /></div>
+            <div class="slider-row"><div class="slider-head"><span>System |S|</span><code id="lblS">1,100</code></div><input type="range" id="slS" min="400" max="3000" step="100" value="1100" /></div>
+            <div class="slider-row"><div class="slider-head"><span>Chunk |C_i|</span><code id="lblC">900</code></div><input type="range" id="slC" min="200" max="2500" step="100" value="900" /></div>
+            <div class="slider-row" style="margin-bottom:0"><div class="slider-head"><span>Step |A_i|</span><code id="lblA">180</code></div><input type="range" id="slA" min="50" max="600" step="10" value="180" /></div>
+          </div>
+
+          <div>
+            <div class="cost-bars">
+              <div class="cost-stat"><div class="metric-k">Single-Pass (T = 1)</div><div class="val" style="color:var(--teal)" id="singleTotal">2,120</div></div>
+              <div class="cost-stat"><div class="metric-k">Agentic (<span id="agentTLabel">T = 4</span>)</div><div class="val" style="color:var(--accent)" id="agentTotal">11,360</div><div style="font-size:11px; color:var(--ink-muted);" id="costMeta">5.4x · 57% replay</div></div>
+            </div>
+            <div class="replay-matrix" id="replayMatrix"></div>
+            <div class="legend">
+              <span><i class="dot" style="background:#a8a29e"></i>System |S|</span>
+              <span><i class="dot" style="background:#475569"></i>Query |Q|</span>
+              <span><i class="dot" style="background:var(--accent)"></i>Chunks C_i</span>
+              <span><i class="dot" style="background:var(--teal)"></i>Steps A_i</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: TENANT ISOLATION -->
+    <section class="view" id="view-tenant">
+      <div class="card">
+        <div class="card-header">
+          <h2><em>Prefilter</em> vs Postfilter</h2>
+          <div class="mode-switch" id="tenantSwitch">
+            <button class="mode-btn active" data-tmode="prefilter">Prefilter</button>
+            <button class="mode-btn" data-tmode="post5">Post k=5</button>
+            <button class="mode-btn" data-tmode="post20">Post k=20</button>
+            <button class="mode-btn" data-tmode="post100">Post k=100</button>
+          </div>
+        </div>
+
+        <div class="tenant-grid">
+          <div>
+            <div class="chunk-field" id="chunkField"></div>
+            <div class="legend">
+              <span><i class="dot" style="background:var(--teal)"></i>Owned Top-5 Hit</span>
+              <span><i class="dot" style="background:rgba(39,103,101,0.38)"></i>Owned Other</span>
+              <span><i class="dot" style="background:var(--accent)"></i>Foreign Distractor</span>
+              <span><i class="dot" style="background:var(--rule)"></i>Masked</span>
+            </div>
+          </div>
+          <div class="inspector" style="justify-content:center;">
+            <div class="step-chip" id="tChip">PREFILTER</div>
+            <h3 id="tTitle">64 / 64 Hits</h3>
+            <div class="cost-bars" style="margin-bottom:0">
+              <div class="metric"><div class="metric-k">Hit Rate</div><div class="metric-v" style="color:var(--teal)" id="tHit">64 / 64</div></div>
+              <div class="metric"><div class="metric-k">Underfilled</div><div class="metric-v" id="tUnderfill">0 / 64</div></div>
+            </div>
+            <div class="metric"><div class="metric-k">Pilot / Speed</div><div class="metric-v" style="font-size:13px" id="tPilot">8/8 pairs · 7.66 ms</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: CACHE & METRICS -->
+    <section class="view" id="view-cache">
+      <div class="card">
+        <div class="card-header">
+          <h2><em>Cold</em> vs Warm Cache</h2>
+          <button class="btn btn-primary" id="raceBtn">Start Race</button>
+        </div>
+
+        <div class="race-lane">
+          <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:700;"><span>Cold Upload</span><span style="font-family:var(--mono); color:var(--accent);" id="coldMs">0 ms / 488 ms</span></div>
+          <div class="race-stages" id="coldStages"><div class="race-stage">Download</div><div class="race-stage">Extract</div><div class="race-stage">Split</div><div class="race-stage">Embed</div><div class="race-stage">Index</div></div>
+          <div class="race-bar-wrap"><div class="race-bar" id="coldBar" style="background:var(--accent)"></div></div>
+        </div>
+        <div class="race-lane" style="margin-bottom:0;">
+          <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:700;"><span>Warm Cache</span><span style="font-family:var(--mono); color:var(--teal);" id="warmMs">0 ms / 49 ms</span></div>
+          <div class="race-stages" id="warmStages"><div class="race-stage">Download</div><div class="race-stage">Extract</div><div class="race-stage">Split</div><div class="race-stage">Embed</div><div class="race-stage">Restore</div></div>
+          <div class="race-bar-wrap"><div class="race-bar" id="warmBar" style="background:var(--teal)"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="bench-grid">
+          <div class="bench-card"><div class="metric-k">1,000-Chunk Rank</div><div class="num" style="color:var(--teal)">7.66 ms vs 22.89 ms</div></div>
+          <div class="bench-card"><div class="metric-k">Live Pilot (gpt-4.1-mini)</div><div class="num">1.00 s vs 4.57 s</div></div>
+          <div class="bench-card"><div class="metric-k">Cache Replay</div><div class="num" style="color:var(--accent)">49 ms vs 488 ms</div></div>
+          <div class="bench-card"><div class="metric-k">Router Fast-Path</div><div class="num">15 / 20 Instant</div></div>
+          <div class="bench-card"><div class="metric-k">Prefilter Hit Rate</div><div class="num" style="color:var(--teal)">64 / 64 (24 Tenants)</div></div>
+          <div class="bench-card"><div class="metric-k">Automated Checks</div><div class="num">173 Passing</div></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    document.querySelectorAll('.nav-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-pill').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('view-' + btn.dataset.view).classList.add('active');
+      });
+    });
+
+    const SCENARIOS = [
+      {
+        id: 'direct',
+        tag: 'DIRECT · 0ms',
+        tagClass: 'tag-direct',
+        title: '1. Fast-Path Direct',
+        query: '"Explain binary search in Python"',
+        steps: [
+          { node: 'n-user', edge: null, color: '#1c1917', chip: 'INPUT', title: 'User Query', stage: 'RAW', payload: '{\n  "content": "Explain binary search in Python"\n}', calls: 0, loops: 0, tokens: 12, timeMs: 12, stack: ['S','Q'] },
+          { node: 'n-router', edge: 'f-user-router', color: '#1c1917', chip: 'FAST-PATH · 0ms', title: 'Heuristic Match', stage: 'ROUTE', payload: '{\n  "route": "DIRECT",\n  "modelUsed": "heuristic-fast-path",\n  "latencyMs": 0\n}', calls: 0, loops: 0, tokens: 12, timeMs: 13, stack: ['S','Q'] },
+          { node: 'n-llm', edge: 'f-router-direct', color: '#1c1917', chip: 'CALL #1', title: 'Single LLM Call', stage: 'STREAM', payload: 'def binary_search(arr, target):\n  lo, hi = 0, len(arr) - 1\n  while lo <= hi:\n    mid = (lo + hi) // 2\n    ...', calls: 1, loops: 0, tokens: 1234, timeMs: 814, stack: ['S','Q'] },
+          { node: 'n-out', edge: 'f-llm-out', color: '#276765', chip: 'DONE', title: 'Streamed & Saved', stage: 'OK', payload: 'model_calls: 1\nreplayed_chunks: 0\nsaved: supabase.messages', calls: 1, loops: 0, tokens: 1234, timeMs: 1000, stack: ['S','Q','A'] }
+        ]
+      },
+      {
+        id: 'hybrid',
+        tag: 'DB + ONLINE · 3 LOOPS',
+        tagClass: 'tag-rag',
+        title: '2. Database + Online Loop',
+        query: '"Check leave policy, live web & SLA"',
+        steps: [
+          { node: 'n-user', edge: null, color: '#1c1917', chip: 'INPUT', title: 'Hybrid Query', stage: 'RAW', payload: 'Check our HR leave policy, compare\nwith latest 2026 remote-work benchmarks,\nand verify our backup SLA.', calls: 0, loops: 0, tokens: 120, timeMs: 12, stack: ['S','Q'] },
+          { node: 'n-router', edge: 'f-user-router', color: '#1c1917', chip: 'ROUTER', title: 'Needs DB + Web', stage: 'ROUTE', payload: '{\n  "route": "HYBRID",\n  "sources": ["database", "online_web"],\n  "confidence": 0.96\n}', calls: 0, loops: 0, tokens: 120, timeMs: 22, stack: ['S','Q'] },
+          { node: 'n-agent', edge: 'f-router-agent', color: '#1c1917', chip: 'CALL #1', title: 'Plan 1: Check Database', stage: 'PLAN', payload: 'goal_1: internal leave policy -> DB\ngoal_2: 2026 benchmark        -> WEB\ngoal_3: backup SLA            -> DB\n-> next: query Vector Database', calls: 1, loops: 0, tokens: 1220, timeMs: 650, stack: ['S','Q','A'] },
+          { node: 'n-mcp', edge: 'f-agent-mcp', color: '#276765', chip: 'MCP · DB', title: 'MCP Dispatches DB Tool', stage: 'JSON-RPC', payload: 'channel: MCP Connection\ntool:    retrieve_context\nauth:    Bearer verified\nquery:   "annual leave policy"', calls: 1, loops: 0, tokens: 1220, timeMs: 675, stack: ['S','Q','A'] },
+          { node: 'n-db', edge: 'f-mcp-db', color: '#276765', chip: 'DATABASE', title: 'Vector DB Top-K Match', stage: 'QDRANT', payload: 'doc: company_leave_and_hr_policy.md\n#1 Annual Leave: 24 days   score 0.89\n#2 Carryover: 10 days      score 0.81\n#3 Hybrid: 3 remote days/wk', calls: 1, loops: 0, tokens: 1220, timeMs: 745, stack: ['S','Q','A','C'] },
+          { node: 'n-agent', edge: 'f-db-agent', selfLoop: true, color: '#276765', chip: 'LOOP 1/3 · DB', title: 'DB Done -> Search Online', stage: 'CHECK', payload: 'leave_policy: FOUND (Vector DB)\nweb_benchmark: MISSING\nbackup_sla:    MISSING\n-> switch loop to Online Content', calls: 2, loops: 1, tokens: 3520, timeMs: 1410, loopText: 'LOOP 1/3 · DB', stack: ['S','Q','A','C','A'] },
+          { node: 'n-mcp', edge: 'f-agent-mcp', color: '#c24829', chip: 'MCP · WEB', title: 'MCP Dispatches Web Tool', stage: 'JSON-RPC', payload: 'channel: MCP Connection\ntool:    tavilySearch\nquery:   "2026 hybrid remote leave benchmark"', calls: 2, loops: 1, tokens: 3520, timeMs: 1440, loopText: 'LOOP 1/3 · DB', stack: ['S','Q','A','C','A'] },
+          { node: 'n-web', edge: 'f-mcp-web', color: '#c24829', chip: 'ONLINE CONTENT', title: 'Live Web Search Results', stage: 'WEB', payload: 'source: live web search (Tavily)\n#1 Industry avg PTO: 18-22 days\n#2 Hybrid norm: 2-3 remote days/wk', calls: 2, loops: 1, tokens: 3520, timeMs: 1920, loopText: 'LOOP 1/3 · DB', stack: ['S','Q','A','C','A','C'] },
+          { node: 'n-agent', edge: 'f-web-agent', selfLoop: true, color: '#c24829', chip: 'LOOP 2/3 · WEB', title: 'Web Done -> Check SLA in DB', stage: 'CHECK', payload: 'leave_policy:  FOUND (Vector DB)\nweb_benchmark: FOUND (Online Web)\nbackup_sla:    MISSING\n-> return to Vector DB for SLA', calls: 3, loops: 2, tokens: 6900, timeMs: 2560, loopText: 'LOOP 2/3 · WEB', stack: ['S','Q','A','C','A','C','A'] },
+          { node: 'n-mcp', edge: 'f-agent-mcp', color: '#276765', chip: 'MCP · DB', title: 'MCP Dispatches DB Tool #2', stage: 'JSON-RPC', payload: 'channel: MCP Connection\ntool:    retrieve_context\nquery:   "backup SLA RPO RTO AES-256"', calls: 3, loops: 2, tokens: 6900, timeMs: 2590, loopText: 'LOOP 2/3 · WEB', stack: ['S','Q','A','C','A','C','A'] },
+          { node: 'n-db', edge: 'f-mcp-db', color: '#276765', chip: 'DATABASE', title: 'Vector DB SLA Match', stage: 'QDRANT', payload: 'doc: backup_and_security_sla.md\n#1 RPO: 15 min / RTO: 1 hr  score 0.87\n#2 Encryption: AES-256 / TLS 1.3', calls: 3, loops: 2, tokens: 6900, timeMs: 2660, loopText: 'LOOP 2/3 · WEB', stack: ['S','Q','A','C','A','C','A','C'] },
+          { node: 'n-agent', edge: 'f-db-agent', selfLoop: true, color: '#1c1917', chip: 'LOOP 3/3 · VERIFY', title: 'All Sources Verified', stage: 'STOP', payload: 'leave_policy:  FOUND (Vector DB)\nweb_benchmark: FOUND (Online Web)\nbackup_sla:    FOUND (Vector DB)\n-> stop looping & synthesize', calls: 3, loops: 3, tokens: 6900, timeMs: 2790, loopText: 'LOOP 3/3 · VERIFY', stack: ['S','Q','A','C','A','C','A','C'] },
+          { node: 'n-llm', edge: 'f-agent-llm', color: '#1c1917', chip: 'CALL #4', title: 'Grounded Synthesis', stage: 'CITE', payload: 'DB Leave: 24d (10 carryover, 3 remote/wk)\nWeb Avg:  18-22d PTO, 2-3 remote/wk\nDB SLA:   RPO 15m, RTO 1h, AES-256', calls: 4, loops: 3, tokens: 11360, timeMs: 3820, stack: ['S','Q','A','C','A','C','A','C','A'] },
+          { node: 'n-out', edge: 'f-llm-out', color: '#276765', chip: 'DONE', title: 'Cited Answer Streamed', stage: 'OK', payload: 'db_lookups:  2 (Vector Database)\nweb_lookups: 1 (Online Content)\nloops: 3 · calls: 4\nexact_replay_tokens: 11,360', calls: 4, loops: 3, tokens: 11360, timeMs: 3980, stack: ['S','Q','A','C','A','C','A','C','A'] }
+        ]
+      },
+      {
+        id: 'mcp',
+        tag: 'MCP PROTOCOL',
+        tagClass: 'tag-mcp',
+        title: '3. MCP Connection',
+        query: '"How MCP links Agent, DB & Online"',
+        steps: [
+          { node: 'n-user', edge: null, color: '#1c1917', chip: 'INPUT', title: 'User Requests Tool Data', stage: 'RAW', payload: '{\n  "content": "Fetch AURORA codename from DB and verify live status"\n}', calls: 0, loops: 0, tokens: 16, timeMs: 10, stack: ['S','Q'] },
+          { node: 'n-router', edge: 'f-user-router', color: '#1c1917', chip: 'ROUTER', title: 'Activates MCP Tools', stage: 'ROUTE', payload: '{\n  "route": "RAG + ONLINE",\n  "transport": "streamable-http",\n  "auth": "Bearer token"\n}', calls: 0, loops: 0, tokens: 16, timeMs: 18, stack: ['S','Q'] },
+          { node: 'n-agent', edge: 'f-router-agent', color: '#1c1917', chip: 'HANDSHAKE', title: 'MCP Discover Tools', stage: 'JSON-RPC', payload: 'POST /mcp/ -> initialize\nPOST /mcp/ -> tools/list\nAvailable:\n  - retrieve_context (Vector DB)\n  - tavilySearch     (Online Web)', calls: 1, loops: 0, tokens: 940, timeMs: 180, stack: ['S','Q','A'] },
+          { node: 'n-mcp', edge: 'f-agent-mcp', color: '#1c1917', chip: 'TOOLS/CALL', title: 'Authenticated MCP Call', stage: 'MCP BUS', payload: '{\n  "method": "tools/call",\n  "params": {\n    "name": "retrieve_context",\n    "arguments": {\n      "questions": ["codename"],\n      "k": 5\n    }\n  }\n}', calls: 1, loops: 0, tokens: 940, timeMs: 215, stack: ['S','Q','A'] },
+          { node: 'n-db', edge: 'f-mcp-db', color: '#276765', chip: 'DB RESULT', title: 'Vector DB Responds', stage: 'QDRANT', payload: 'doc: mcppro_system_guide.md\ncodename: AURORA-2026\nscore: 0.84', calls: 1, loops: 0, tokens: 1580, timeMs: 290, stack: ['S','Q','A','C'] },
+          { node: 'n-web', edge: 'f-mcp-web', color: '#c24829', chip: 'WEB RESULT', title: 'Online Tool Responds', stage: 'ONLINE', payload: '{\n  "tool": "tavilySearch",\n  "status": "ok",\n  "results": 3\n}', calls: 1, loops: 0, tokens: 2120, timeMs: 680, stack: ['S','Q','A','C','C'] },
+          { node: 'n-llm', edge: 'f-agent-llm', color: '#1c1917', chip: 'SYNTHESIS', title: 'Combine MCP Outputs', stage: 'STREAM', payload: 'Unified answer combining\nAURORA-2026 (Vector DB) and\nlive web context (Online Content).', calls: 2, loops: 1, tokens: 2960, timeMs: 1210, stack: ['S','Q','A','C','C','A'] },
+          { node: 'n-out', edge: 'f-llm-out', color: '#276765', chip: 'DONE', title: 'Saved + Audited in /admin', stage: 'OK', payload: 'mcp_connection: active\nauth: bearer_verified\nsources: db + online', calls: 2, loops: 1, tokens: 2960, timeMs: 1320, stack: ['S','Q','A','C','C','A'] }
+        ]
+      }
+    ];
+
+    let activeScenario = SCENARIOS[1];
+    let stepIdx = 0;
+    let playing = false;
+    let timer = null;
+    let speed = 1;
+
+    const scenarioBar = document.getElementById('scenarioBar');
+    SCENARIOS.forEach((s) => {
+      const btn = document.createElement('button');
+      btn.className = 'scenario-btn' + (s.id === activeScenario.id ? ' active' : '');
+      btn.dataset.id = s.id;
+      btn.innerHTML = `<span class="scenario-tag ${s.tagClass}">${s.tag}</span>
+        <div class="scenario-title">${s.title}</div>
+        <div class="scenario-query">${s.query}</div>`;
+      btn.addEventListener('click', () => loadScenario(s.id));
+      scenarioBar.appendChild(btn);
+    });
+
+    let packetRaf = null;
+
+    function clearVisuals() {
+      cancelAnimationFrame(packetRaf);
+      document.querySelectorAll('.node-group').forEach((g) => g.classList.remove('active', 'done'));
+      document.querySelectorAll('.edge-flow').forEach((e) => e.classList.remove('active', 'done'));
+      document.getElementById('loopPill').classList.remove('show');
+      document.getElementById('loopPillText').setAttribute('opacity', '0');
+      document.getElementById('packet').setAttribute('opacity', '0');
+    }
+
+    function setLoopStyle(color) {
+      const c = color || '#c24829';
+      document.getElementById('packetHalo').setAttribute('fill', c);
+      document.getElementById('packetCore').setAttribute('stroke', c);
+      document.getElementById('f-agent-self').setAttribute('stroke', c);
+      document.getElementById('loopPill').style.stroke = c;
+      document.getElementById('loopPillText').setAttribute('fill', c);
+      const marker = c === '#276765' ? 'url(#arrowTeal)' : c === '#1c1917' ? 'url(#arrowInk)' : 'url(#arrowAccent)';
+      document.getElementById('f-agent-self').setAttribute('marker-end', marker);
+    }
+
+    function animatePacket(edgeId, repeat = false) {
+      cancelAnimationFrame(packetRaf);
+      const p = document.getElementById('packet');
+      if (!edgeId) { p.setAttribute('opacity', '0'); return; }
+      const path = document.getElementById(edgeId);
+      if (!path) return;
+      const len = path.getTotalLength();
+      const duration = Math.max(320, (repeat ? 1050 : 620) / speed);
+      let t0 = performance.now();
+      p.setAttribute('opacity', '1');
+      function frame(now) {
+        let k = (now - t0) / duration;
+        if (repeat) {
+          if (k >= 1) { t0 = now; k = 0; }
+        } else {
+          k = Math.min(1, k);
+        }
+        const eased = repeat ? k : (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+        const pt = path.getPointAtLength(len * eased);
+        p.setAttribute('transform', `translate(${pt.x}, ${pt.y})`);
+        if (repeat || k < 1) packetRaf = requestAnimationFrame(frame);
+      }
+      packetRaf = requestAnimationFrame(frame);
+    }
+
+    function goToStep(idx) {
+      if (idx < 0 || idx >= activeScenario.steps.length) return;
+      stepIdx = idx;
+      clearVisuals();
+      for (let i = 0; i < idx; i++) {
+        const prev = activeScenario.steps[i];
+        document.getElementById(prev.node)?.classList.add('done');
+        if (prev.edge) document.getElementById(prev.edge)?.classList.add('done');
+        if (prev.selfLoop) document.getElementById('f-agent-self')?.classList.add('done');
+      }
+      const st = activeScenario.steps[idx];
+      setLoopStyle(st.color);
+      const activeNode = document.getElementById(st.node);
+      activeNode?.classList.remove('done');
+      activeNode?.classList.add('active');
+      if (st.edge) {
+        const edgeEl = document.getElementById(st.edge);
+        edgeEl?.classList.remove('done');
+        edgeEl?.classList.add('active');
+      }
+      if (st.selfLoop) {
+        const selfEl = document.getElementById('f-agent-self');
+        selfEl?.classList.remove('done');
+        selfEl?.classList.add('active');
+        animatePacket('f-agent-self', true);
+      } else if (st.edge) {
+        animatePacket(st.edge, false);
+      }
+      if (st.loopText) {
+        document.getElementById('loopPill').classList.add('show');
+        const txt = document.getElementById('loopPillText');
+        txt.textContent = st.loopText;
+        txt.setAttribute('opacity', '1');
+      }
+
+      document.getElementById('stepChip').textContent = st.chip;
+      document.getElementById('stepTitle').textContent = st.title;
+      document.getElementById('morphStage').textContent = st.stage;
+      const box = document.getElementById('morphBox');
+      box.classList.remove('morph-anim');
+      void box.offsetWidth;
+      box.textContent = st.payload;
+      box.classList.add('morph-anim');
+
+      document.getElementById('mCalls').textContent = st.calls;
+      document.getElementById('mLoops').textContent = st.loops;
+      document.getElementById('mTokens').textContent = st.tokens.toLocaleString();
+      document.getElementById('mTime').textContent = `${st.timeMs.toLocaleString()} ms`;
+      document.getElementById('progressFill').style.width = `${((idx + 1) / activeScenario.steps.length) * 100}%`;
+
+      const stackWrap = document.getElementById('replayStack');
+      stackWrap.innerHTML = '';
+      st.stack.forEach((t) => {
+        const s = document.createElement('span');
+        s.className = 'tok-pill tok-' + t.toLowerCase();
+        s.textContent = t;
+        stackWrap.appendChild(s);
+      });
+      document.getElementById('stackNote').textContent = `${st.stack.length} blocks`;
+
+      const tl = document.getElementById('timelineDots');
+      tl.innerHTML = '';
+      activeScenario.steps.forEach((_, i) => {
+        const b = document.createElement('button');
+        b.className = 'tl-dot' + (i < idx ? ' done' : i === idx ? ' active' : '');
+        b.textContent = `S${i + 1}`;
+        b.addEventListener('click', () => { stopPlay(); goToStep(i); });
+        tl.appendChild(b);
+      });
+    }
+
+    function stopPlay() { playing = false; clearTimeout(timer); document.getElementById('playBtn').textContent = 'Play'; }
+    function schedule() {
+      if (!playing) return;
+      if (stepIdx >= activeScenario.steps.length - 1) { stopPlay(); return; }
+      timer = setTimeout(() => { goToStep(stepIdx + 1); schedule(); }, 1800 / speed);
+    }
+    function togglePlay() {
+      if (playing) { stopPlay(); return; }
+      if (stepIdx >= activeScenario.steps.length - 1) stepIdx = -1;
+      playing = true;
+      document.getElementById('playBtn').textContent = 'Pause';
+      goToStep(stepIdx + 1);
+      schedule();
+    }
+    function loadScenario(id) {
+      stopPlay();
+      activeScenario = SCENARIOS.find((s) => s.id === id) || SCENARIOS[0];
+      document.querySelectorAll('.scenario-btn').forEach((b) => b.classList.toggle('active', b.dataset.id === activeScenario.id));
+      goToStep(0);
+    }
+
+    document.getElementById('playBtn').addEventListener('click', togglePlay);
+    document.getElementById('nextBtn').addEventListener('click', () => { stopPlay(); goToStep(Math.min(activeScenario.steps.length - 1, stepIdx + 1)); });
+    document.getElementById('prevBtn').addEventListener('click', () => { stopPlay(); goToStep(Math.max(0, stepIdx - 1)); });
+    document.getElementById('resetBtn').addEventListener('click', () => { stopPlay(); goToStep(0); });
+    document.querySelectorAll('.speed-btn').forEach((b) => b.addEventListener('click', () => {
+      speed = parseFloat(b.dataset.speed);
+      document.querySelectorAll('.speed-btn').forEach((x) => x.classList.toggle('active', x === b));
+    }));
+
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+      else if (e.key === 'ArrowRight') { stopPlay(); goToStep(Math.min(activeScenario.steps.length - 1, stepIdx + 1)); }
+      else if (e.key === 'ArrowLeft') { stopPlay(); goToStep(Math.max(0, stepIdx - 1)); }
+      else if (e.key.toLowerCase() === 'r') { stopPlay(); goToStep(0); }
+    });
+
+    goToStep(0);
+
+    // Token Cost Simulator
+    function updateCost() {
+      const T = +slT.value, S = +slS.value, C = +slC.value, A = +slA.value, Q = 120;
+      lblT.textContent = T; lblS.textContent = S.toLocaleString(); lblC.textContent = C.toLocaleString(); lblA.textContent = A.toLocaleString();
+      agentTLabel.textContent = `T = ${T}`;
+      const single = S + Q + C;
+      let total = 0, replay = 0;
+      const maxRow = S + Q + (T - 1) * (C + A);
+      replayMatrix.innerHTML = '';
+      for (let i = 1; i <= T; i++) {
+        const rc = (i - 1) * C, ra = (i - 1) * A, sum = S + Q + rc + ra;
+        total += sum; replay += rc + ra;
+        const row = document.createElement('div');
+        row.className = 'matrix-row';
+        row.innerHTML = `<span>Call #${i}</span><div class="matrix-bar">
+          <div class="m-seg" style="width:${S/maxRow*100}%; background:#a8a29e"></div>
+          <div class="m-seg" style="width:${Math.max(1.5,Q/maxRow*100)}%; background:#475569"></div>
+          ${rc ? `<div class="m-seg" style="width:${rc/maxRow*100}%; background:var(--accent)"></div>` : ''}
+          ${ra ? `<div class="m-seg" style="width:${ra/maxRow*100}%; background:var(--teal)"></div>` : ''}
+        </div><span style="text-align:right; color:var(--ink-muted)">${sum.toLocaleString()}</span>`;
+        replayMatrix.appendChild(row);
+      }
+      singleTotal.textContent = single.toLocaleString();
+      agentTotal.textContent = total.toLocaleString();
+      costMeta.textContent = `${(total / single).toFixed(1)}x · ${Math.round(replay / total * 100)}% replay`;
+    }
+    ['slT','slS','slC','slA'].forEach((id) => document.getElementById(id).addEventListener('input', updateCost));
+    updateCost();
+
+    // Tenant Isolation
+    const TMODES = {
+      prefilter: { chip: 'PREFILTER', title: '64 / 64 Hits', hit: '64 / 64', under: '0 / 64', pilot: '8/8 pairs · 7.66 ms', d: [], h: [5,19,38,62,79] },
+      post5: { chip: 'POSTFILTER k=5', title: '9 / 64 Hits', hit: '9 / 64', under: 'Severe', pilot: 'Crowded by foreign chunks', d: [1,14,29,44,70], h: [] },
+      post20: { chip: 'POSTFILTER k=20', title: '52 / 64 Hits', hit: '52 / 64', under: 'Frequent', pilot: '0/8 live exact pairs', d: [1,14,29,44], h: [19] },
+      post100: { chip: 'POSTFILTER k=100', title: '64 / 64 · Underfilled', hit: '64 / 64', under: '51 / 64', pilot: '8/8 pairs · 22.89 ms', d: [14,29], h: [5,19,62] }
+    };
+    const owned = new Set([5,19,38,51,62,79,88]);
+    function renderTenant(key) {
+      const m = TMODES[key];
+      chunkField.innerHTML = '';
+      for (let i = 0; i < 96; i++) {
+        const c = document.createElement('div');
+        c.className = 'vec-cell';
+        if (m.h.includes(i)) { c.classList.add('hit'); c.textContent = 'A'; }
+        else if (m.d.includes(i)) { c.classList.add('distractor-top'); c.textContent = 'X'; }
+        else if (owned.has(i)) { c.classList.add('owned'); c.textContent = 'a'; }
+        else { c.classList.add('other'); if (key === 'prefilter') c.classList.add('masked'); }
+        chunkField.appendChild(c);
+      }
+      tChip.textContent = m.chip; tTitle.textContent = m.title; tHit.textContent = m.hit; tUnderfill.textContent = m.under; tPilot.textContent = m.pilot;
+    }
+    document.querySelectorAll('#tenantSwitch .mode-btn').forEach((b) => b.addEventListener('click', () => {
+      document.querySelectorAll('#tenantSwitch .mode-btn').forEach((x) => x.classList.toggle('active', x === b));
+      renderTenant(b.dataset.tmode);
+    }));
+    renderTenant('prefilter');
+
+    // Cache Race
+    let raf;
+    raceBtn.addEventListener('click', () => {
+      cancelAnimationFrame(raf);
+      const cs = [...document.querySelectorAll('#coldStages .race-stage')];
+      const ws = [...document.querySelectorAll('#warmStages .race-stage')];
+      cs.forEach((s) => s.className = 'race-stage');
+      ws.forEach((s) => s.className = 'race-stage');
+      const t0 = performance.now();
+      function tick(now) {
+        const e = (now - t0) / 6;
+        const cp = Math.min(100, e / 488 * 100), wp = Math.min(100, e / 49 * 100);
+        coldBar.style.width = cp + '%'; warmBar.style.width = wp + '%';
+        coldMs.textContent = `${Math.round(Math.min(488, e))} ms / 488 ms`;
+        warmMs.textContent = `${Math.round(Math.min(49, e))} ms / 49 ms`;
+        cs.forEach((el, i) => { el.classList.toggle('done', cp >= (i+1)*20); el.classList.toggle('active', cp >= i*20 && cp < (i+1)*20); });
+        ws.forEach((el, i) => { if (i < 4) el.classList.toggle('skipped', wp > 15); else { el.classList.toggle('done', wp >= 100); el.classList.toggle('active', wp > 5 && wp < 100); } });
+        if (e < 488) raf = requestAnimationFrame(tick);
+      }
+      raf = requestAnimationFrame(tick);
+    });
+  </script>
+</body>
+</html>
