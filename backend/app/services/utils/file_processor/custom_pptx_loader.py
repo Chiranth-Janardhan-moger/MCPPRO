@@ -1,5 +1,3 @@
-import os
-import tempfile
 import io
 from typing import List, Optional, Literal
 from langchain_core.documents import Document
@@ -8,16 +6,15 @@ from PIL import Image
 import pytesseract
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
-import cv2
-import numpy as np
-import easyocr
+
+
 class CustomPptxLoader:
     """
     Custom PPTX loader that can extract text using standard text extraction
     or OCR from slide images.
     """
     
-    def __init__(self, file_path: str, use_ocr: bool = False, ocr_engine: Literal["pytesseract", "easyocr"] = "easyocr"):
+    def __init__(self, file_path: str, use_ocr: bool = False, ocr_engine: Literal["pytesseract", "easyocr"] = "pytesseract"):
         """
         Initialize the custom PPTX loader.
         
@@ -32,8 +29,12 @@ class CustomPptxLoader:
         
         self._easyocr_reader = None
         if self.use_ocr and self.ocr_engine == "easyocr":
-            print("Initializing EasyOCR reader...")
-            self._easyocr_reader = easyocr.Reader(['en'], gpu=True) 
+            import easyocr
+            import torch
+
+            use_gpu = torch.cuda.is_available()
+            print(f"Initializing EasyOCR reader (gpu={use_gpu})...")
+            self._easyocr_reader = easyocr.Reader(['en'], gpu=use_gpu)
             print("EasyOCR reader initialized")
     
     def load(self) -> List[Document]:
@@ -175,6 +176,8 @@ class CustomPptxLoader:
                 if self._easyocr_reader is None:
                     raise RuntimeError("EasyOCR reader not initialized")
                 
+                import numpy as np
+
                 image_np = np.array(image)
                 
                 if len(image_np.shape) == 3 and image_np.shape[2] == 3:
@@ -210,13 +213,7 @@ class CustomPptxLoader:
                     try:
                         image = shape.image
                         image_bytes = image.blob
-                        
-                        nparr = np.frombuffer(image_bytes, np.uint8)
-                        cv_image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-                        
-                        rgb_image = cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)
-                        
-                        pil_image = Image.fromarray(rgb_image)
+                        pil_image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
                         
                         images_data.append({
                             'image': pil_image,

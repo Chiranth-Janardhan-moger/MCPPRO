@@ -136,3 +136,23 @@ class TestVectorStoreFallback:
         monkeypatch.setattr(vsf.VectorStoreFactory, "_create_inmemory_store", staticmethod(lambda _s: sentinel_mem))
 
         assert vsf.VectorStoreFactory._create_local_fallback_store(s) is sentinel_mem
+
+
+def test_app_main_defers_heavy_ml_imports():
+    """Keep Render 512 MiB startup well under budget by avoiding eager ML/OCR imports."""
+    import subprocess
+    import sys
+
+    probe = (
+        "import sys, app.main; "
+        "heavy = [m for m in ('torch', 'torchvision', 'torchaudio', 'easyocr', 'cv2', 'scipy', 'skimage', 'fastembed') "
+        "if m in sys.modules]; "
+        "assert not heavy, f'Eagerly imported heavy modules: {heavy}'"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
