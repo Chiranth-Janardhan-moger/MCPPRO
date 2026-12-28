@@ -59,6 +59,7 @@ jspm_packages/
 
 # Next.js and build outputs
 .next/
+.next-demo/
 out/
 build/
 dist/
@@ -115,6 +116,7 @@ Thumbs.db
 .voltagent/
 .kiro/
 .opencode/
+.supergoal/
 vector_store_cache/
 frontend/test-results/
 .system_settings_cache.json
